@@ -9,6 +9,7 @@ export * from './dealRescue';
 export * from './qsBenchmarks';
 export * from './vendorNegotiation';
 export * from './mixOptimizer';
+export * from './palantirIntel';
 export * from './sensitivity';
 export * from './monteCarlo';
 export * from './presets';

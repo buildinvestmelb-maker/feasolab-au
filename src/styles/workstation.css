@@ -206,12 +206,12 @@ h4 {
   z-index: 40;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  padding: 8px 16px;
+  padding: 7px 14px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 
 .topbar-left,
@@ -219,8 +219,12 @@ h4 {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
+}
+
+.topbar .btn {
+  padding: 5px 9px;
 }
 
 .deal-name-input {
@@ -229,10 +233,10 @@ h4 {
   color: var(--fg);
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 13.5px;
-  padding: 6px 10px;
+  font-size: 13px;
+  padding: 5px 9px;
   border-radius: var(--radius-sm);
-  width: 220px;
+  width: 178px;
   max-width: 100%;
   min-height: 34px;
 }

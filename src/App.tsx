@@ -6,6 +6,7 @@ import {
   Moon,
   Redo2,
   Save,
+  Sparkles,
   Sun,
   Undo2,
 } from 'lucide-react';
@@ -14,6 +15,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { CashflowTaxView } from './components/CashflowTaxView';
 import { DealDropView } from './components/DealDropView';
 import { DealHistoryDrawer } from './components/DealHistoryDrawer';
+import { IntelligenceDrawer } from './components/IntelligenceDrawer';
 import { LenderRiskView } from './components/LenderRiskView';
 import { ReverseSolveView } from './components/ReverseSolveView';
 import { ScenarioDeskView } from './components/ScenarioDeskView';
@@ -101,6 +103,7 @@ export function App() {
   const [blockedNotice, setBlockedNotice] = useState<string | null>(null);
   const [savedDeals, setSavedDeals] = useState<SavedDealRecord[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [intelOpen, setIntelOpen] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
@@ -157,6 +160,18 @@ export function App() {
     onInboundProject: applyEcosystemSync,
     onBridgeModeChange: setEmbeddedInOS,
   });
+
+  // Keyboard shortcut: Cmd/Ctrl + K opens Decision Intelligence & AI Command Rail
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIntelOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // Sync browser Back / Forward cleanly without duplicate submissions
   useEffect(() => {
@@ -455,20 +470,44 @@ export function App() {
         <div className="topbar-right">
           <div className="segmented" role="group" aria-label="Input Density">
             <button
+              id="density-quick"
               type="button"
               className={density === 'quick' ? 'active' : ''}
-              onClick={() => setDensity('quick')}
+              onClick={() => {
+                setDensity('quick');
+                showNotice('Quick Mode — streamlined essential underwriting controls.', 'ok');
+              }}
             >
               Quick
             </button>
             <button
+              id="density-pro"
               type="button"
               className={density === 'pro' ? 'active' : ''}
-              onClick={() => setDensity('pro')}
+              onClick={() => {
+                setDensity('pro');
+                showNotice(
+                  'Pro Terminal — unlocked unit economics telemetry, multi-stage editor, statutory overrides, JV promote & lender caps.',
+                  'ok',
+                );
+              }}
             >
               Pro
             </button>
           </div>
+
+          <button
+            id="ai-intel-btn"
+            type="button"
+            className="btn"
+            style={{ borderColor: 'var(--amber)', color: 'var(--fg)' }}
+            onClick={() => setIntelOpen(true)}
+            title="Decision Intelligence, Kill-Chain & AI Command Desk (⌘K / Ctrl+K)"
+          >
+            <Sparkles size={14} color="var(--amber)" />
+            <span>AI Intel</span>
+            <span className="badge badge-amber">{derived.intel.conviction.overall}</span>
+          </button>
 
           <button
             type="button"
@@ -495,11 +534,12 @@ export function App() {
             id="save-deal-btn"
             type="button"
             className="btn btn-primary"
+            aria-label="Save Feasibility"
             disabled={isSaving}
             onClick={() => void handleSaveDeal()}
           >
             <Save size={14} />
-            {isSaving ? 'Saving…' : 'Save Feasibility'}
+            {isSaving ? 'Saving…' : 'Save'}
           </button>
 
           <div className="dropdown-wrap">
@@ -647,7 +687,7 @@ export function App() {
         <div
           className="kpi-tile clickable"
           onClick={() => navigateTab('solve')}
-          title="Open Reverse-Solve"
+          title="Open Reverse-Solve & Negotiate"
         >
           <span className="kpi-label">Max Land Bid (RLV)</span>
           <span className="kpi-value" style={{ color: 'var(--amber)' }} id="kpi-rlv">
@@ -662,11 +702,11 @@ export function App() {
 
         <div
           className="kpi-tile clickable"
-          onClick={() => navigateTab('lender')}
-          title="Open Lender Credit Radar"
+          onClick={() => setIntelOpen(true)}
+          title="Open Decision Intelligence & Lender Radar"
         >
-          <span className="kpi-label">Lender Radar</span>
-          <div style={{ marginTop: 2 }}>
+          <span className="kpi-label">Conviction / Credit</span>
+          <div style={{ marginTop: 2, display: 'flex', gap: 5, alignItems: 'center' }}>
             <span
               id="kpi-verdict"
               className={`badge ${
@@ -679,9 +719,12 @@ export function App() {
             >
               {audit.verdict}
             </span>
+            <span className="badge badge-neutral">
+              {derived.intel.conviction.overall}/100
+            </span>
           </div>
           <span className="kpi-sub">
-            {audit.breachCount} breach · LTC {cf.peakLtcPct.toFixed(0)}%
+            {audit.breachCount} breach · {derived.intel.conviction.stance}
           </span>
         </div>
       </section>
@@ -707,9 +750,12 @@ export function App() {
             </button>
           ))}
         </div>
-        <span className="mono subtle" style={{ fontSize: 11, whiteSpace: 'nowrap' }}>
-          Active: {scenarios.find((s) => s.id === activeScenarioId)?.name ?? 'Base Case'}
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {density === 'pro' && <span className="badge badge-amber">PRO</span>}
+          <span className="mono subtle" style={{ fontSize: 11, whiteSpace: 'nowrap' }}>
+            Active: {scenarios.find((s) => s.id === activeScenarioId)?.name ?? 'Base Case'}
+          </span>
+        </div>
       </nav>
 
       {/* Active View Body */}
@@ -740,7 +786,11 @@ export function App() {
         )}
 
         {activeTab === 'deal' && (
-          <DealDropView onOpenCompanion={openCompanionApp} onNotice={showNotice} />
+          <DealDropView
+            onOpenCompanion={openCompanionApp}
+            onOpenIntel={() => setIntelOpen(true)}
+            onNotice={showNotice}
+          />
         )}
         {activeTab === 'cashflow' && <CashflowTaxView />}
         {activeTab === 'solve' && <ReverseSolveView onNotice={showNotice} />}
@@ -768,6 +818,12 @@ export function App() {
         }}
         onDeleteDeal={(id) => void handleDeleteDeal(id)}
         onCopyLink={handleCopyPrivateLink}
+      />
+
+      <IntelligenceDrawer
+        open={intelOpen}
+        onClose={() => setIntelOpen(false)}
+        onNotice={showNotice}
       />
     </div>
   );

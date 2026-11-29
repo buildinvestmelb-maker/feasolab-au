@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -6,6 +6,7 @@ import {
   Layers,
   Lock,
   Plus,
+  Sparkles,
   Trash2,
   Unlock,
   Upload,
@@ -13,13 +14,18 @@ import {
 } from 'lucide-react';
 import {
   applyUnitMixToInputs,
+  AUSTRALIAN_STATE_LIST,
   buildDefaultUnitMix,
-  DEAL_PRESETS,
+  buildStateFocusTemplate,
   MAX_HORIZON_MONTHS,
+  TEMPLATE_FOCUSES,
+  type TemplateFocusId,
 } from '../engine';
 import type {
+  AustralianState,
   ExtractedFieldProposal,
   ExtractedRiskFlag,
+  SCurveShape,
   UnitMixItem,
 } from '../engine/types';
 import {
@@ -32,10 +38,11 @@ import { NumericInput } from './NumericInput';
 
 interface DealDropViewProps {
   onOpenCompanion: (appId: 'cutsheet-au' | 'homelab-au' | 'formgen-au' | 'enviro-sim-au') => void;
+  onOpenIntel: () => void;
   onNotice: (text: string, tone?: 'ok' | 'warn' | 'danger') => void;
 }
 
-export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
+export function DealDropView({ onOpenCompanion, onOpenIntel, onNotice }: DealDropViewProps) {
   const inputs = useFeasoStore((s) => s.inputs);
   const derived = useFeasoStore((s) => s.derived);
   const density = useFeasoStore((s) => s.density);
@@ -45,6 +52,14 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
   const replaceInputs = useFeasoStore((s) => s.replaceInputs);
   const loadPreset = useFeasoStore((s) => s.loadPreset);
   const setTab = useFeasoStore((s) => s.setTab);
+
+  // Cascading 2-step Template Selector (1. State -> 2. Focus)
+  const [tplState, setTplState] = useState<AustralianState>(inputs.state);
+  const [tplFocus, setTplFocus] = useState<TemplateFocusId>('apartments');
+
+  useEffect(() => {
+    setTplState(inputs.state);
+  }, [inputs.state]);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -61,12 +76,20 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
   const [showMixEditor, setShowMixEditor] = useState(false);
 
   const stage0 = inputs.stages[0];
+  const cf = derived.cashflow;
   const qsAudit = derived.qsAudit;
   const activeMix: UnitMixItem[] =
     inputs.unitMix && inputs.unitMix.length > 0 ? inputs.unitMix : buildDefaultUnitMix(inputs);
 
   const getCitation = (fieldKey: string) =>
     inputs.provenance.find((p) => p.fieldKey === fieldKey)?.citation;
+
+  const handleLoadTemplate = (st: AustralianState, focus: TemplateFocusId) => {
+    const built = buildStateFocusTemplate(st, focus);
+    loadPreset(built);
+    const focusLabel = TEMPLATE_FOCUSES.find((f) => f.id === focus)?.label ?? focus;
+    onNotice(`Loaded ${st} template: ${focusLabel}.`, 'ok');
+  };
 
   const handleFile = async (file: File | undefined) => {
     if (!file || ingesting) return;
@@ -106,6 +129,27 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
       setIngesting(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  };
+
+  const runSampleImDrop = () => {
+    const sampleCsv = [
+      'Section,Commercial Term',
+      `Property,188 Carlisle St Balaclava ${inputs.state} 3183`,
+      'Land Price,$8,450,000',
+      'Site Area,2350 m2',
+      'Proposed Yield,48 apartments',
+      'GFA,5120 m2',
+      'NSA,4210 m2',
+      'QS Construction Rate,$4,550 /m2',
+      'Average Sale Price,$1,125,000',
+      'Parking,58 car bays',
+      'Special Condition,Put and Call Option with 12 months settlement; Margin Scheme applies',
+      'DD Notice,Sewer easement along rear boundary; heritage overlay on streetfront facade',
+    ].join('\n');
+    const sampleFile = new File([sampleCsv], `Sample_IM_QS_${inputs.state}.csv`, {
+      type: 'text/csv',
+    });
+    void handleFile(sampleFile);
   };
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -164,7 +208,7 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* Starter Presets & Ecosystem Bridge Strip */}
+      {/* Cascading 2-Step Template Dropdown (1. State -> 2. Focus) + OS Bridge */}
       <div className="panel" style={{ padding: '10px 14px' }}>
         <div
           style={{
@@ -175,30 +219,56 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
             gap: 10,
           }}
         >
-          <div className="chip-row" aria-label="Commercial starter deals">
-            <span className="panel-code" style={{ alignSelf: 'center', marginRight: 4 }}>
-              TEMPLATES
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span className="panel-code">DEAL TEMPLATE</span>
+            <select
+              id="template-state-select"
+              className="select-compact mono"
+              aria-label="Template State"
+              value={tplState}
+              onChange={(e) => {
+                const nextSt = e.target.value as AustralianState;
+                setTplState(nextSt);
+                handleLoadTemplate(nextSt, tplFocus);
+              }}
+            >
+              {AUSTRALIAN_STATE_LIST.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
+
+            <span className="subtle mono">→</span>
+
+            <select
+              id="template-focus-select"
+              className="select-compact"
+              aria-label="Template Development Focus"
+              value={tplFocus}
+              onChange={(e) => {
+                const nextFocus = e.target.value as TemplateFocusId;
+                setTplFocus(nextFocus);
+                handleLoadTemplate(tplState, nextFocus);
+              }}
+            >
+              {TEMPLATE_FOCUSES.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+
+            <span className="mono subtle" style={{ fontSize: 11 }}>
+              48 calibrated AU deals (8 states × 6 focuses)
             </span>
-            {DEAL_PRESETS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className={`chip${inputs.projectId === p.id ? ' active' : ''}`}
-                onClick={() => {
-                  loadPreset(p.build());
-                  onNotice(`Loaded template: ${p.label}`, 'ok');
-                }}
-              >
-                {p.label}
-              </button>
-            ))}
           </div>
 
           <div className="chip-row" aria-label="devaware-os companion links">
             <span className="badge badge-neutral">
               {embeddedInOS
                 ? `OS BRIDGE LIVE${lastSyncedApp ? ` · ${lastSyncedApp}` : ''}`
-                : 'STANDALONE · OS BRIDGE READY'}
+                : 'OS BRIDGE READY'}
             </span>
             <button type="button" className="btn btn-sm" onClick={() => onOpenCompanion('cutsheet-au')}>
               Map Lab
@@ -216,16 +286,88 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
         </div>
       </div>
 
+      {/* PRO MODE ONLY: Live Above-the-Fold Institutional Unit-Economics Telemetry Strip */}
+      {density === 'pro' && (
+        <div
+          id="pro-telemetry-bar"
+          className="panel"
+          style={{
+            padding: '10px 14px',
+            borderColor: 'var(--amber)',
+            background: 'var(--surface)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 10,
+            }}
+          >
+            <span className="badge badge-amber">PRO TERMINAL ACTIVE · UNIT ECONOMICS</span>
+            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 12 }} className="mono">
+              <span>
+                Land/u:{' '}
+                <strong>
+                  {formatAudCompact(inputs.landPriceAud / Math.max(1, cf.totalLotsOrUnits))}
+                </strong>
+              </span>
+              <span>
+                Land/m²:{' '}
+                <strong>
+                  {formatAudExact(inputs.landPriceAud / Math.max(1, inputs.grossAreaSqm))}
+                </strong>
+              </span>
+              <span>
+                TDC/m² GFA: <strong>{formatAudExact(cf.costPerSqmGfaAud)}</strong>
+              </span>
+              <span>
+                GRV/m² NSA: <strong>{formatAudExact(cf.revenuePerSqmNsaAud)}</strong>
+              </span>
+              <span>
+                Profit/u:{' '}
+                <strong className={cf.netProfitAud >= 0 ? 'positive' : 'negative'}>
+                  {formatAudCompact(cf.netProfitAud / Math.max(1, cf.totalLotsOrUnits))}
+                </strong>
+              </span>
+              <span>
+                Delay Burn:{' '}
+                <strong className="negative">
+                  {formatAudExact(derived.holdingClock.dailyBurnAud)}/day
+                </strong>
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Zero-Entry Document Ingestion with Verbatim Page Proofs & Contract Risk Flags */}
       <section className="panel" aria-labelledby="h-dropzone">
         <div className="panel-head">
           <h2 className="panel-title" id="h-dropzone">
             <span className="panel-code">01-A</span>
-            Zero-Entry Document Drop (AI Schema + Verbatim Page Proofs)
+            Zero-Entry AI Document Extraction (Verbatim Page Proofs + DD Risk Flags)
           </h2>
-          <span className="mono subtle" style={{ fontSize: 11 }}>
-            PDF · XLSX · XLS · CSV · DOCX · JSON (max 25 MB)
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              id="load-sample-im-btn"
+              type="button"
+              className="btn btn-sm"
+              disabled={ingesting}
+              onClick={runSampleImDrop}
+            >
+              <Sparkles size={12} color="var(--amber)" /> Test Sample IM / QS
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={onOpenIntel}
+            >
+              AI Intel ({derived.intel.conviction.overall}/100)
+            </button>
+          </div>
         </div>
 
         <div
@@ -254,7 +396,7 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
                 Drop IM, Contract of Sale, QS Cost Plan, or Sales Schedule
               </div>
               <div className="muted" style={{ fontSize: 12 }}>
-                Extracts assumptions, GST Margin Scheme / Put &amp; Call clauses, and DD red flags with verbatim page proofs before applying.
+                PDF · XLSX · XLS · CSV · DOCX · JSON (max 25 MB) — extracts assumptions, GST Margin Scheme / Put &amp; Call clauses, and DD red flags with verbatim proofs.
               </div>
             </div>
           </div>
@@ -390,7 +532,7 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
               Site, Land &amp; Acquisition Terms
             </h2>
             <span className="mono muted" style={{ fontSize: 11 }}>
-              Duty {formatAudCompact(derived.cashflow.stampDuty.totalDutyAud)} ({derived.cashflow.stampDuty.effectiveRatePct.toFixed(2)}%)
+              Duty {formatAudCompact(cf.stampDuty.totalDutyAud)} ({cf.stampDuty.effectiveRatePct.toFixed(2)}%)
             </span>
           </div>
 
@@ -543,6 +685,26 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
                 onValidChange={(v) =>
                   updateInputs((d) => ({ ...d, sunsetClauseMonths: Math.round(v) }))
                 }
+              />
+              <NumericInput
+                id="input-storeys"
+                label="Building Storeys"
+                unit="levels"
+                value={inputs.storeys}
+                min={1}
+                max={80}
+                onValidChange={(v) =>
+                  updateInputs((d) => ({ ...d, storeys: Math.round(v) }))
+                }
+              />
+              <NumericInput
+                id="input-da-fees"
+                label="DA & Authority Fees"
+                unit="AUD"
+                value={inputs.daApprovalFeesAud}
+                min={0}
+                max={10_000_000}
+                onValidChange={(v) => updateInputs((d) => ({ ...d, daApprovalFeesAud: v }))}
               />
             </div>
           )}
@@ -912,14 +1074,14 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
         </section>
       </div>
 
-      {/* Pro Mode: Multi-Stage Schedule + Earthworks/Env + Sync Locks */}
+      {/* PRO MODE: Editable Multi-Stage Schedule + Earthworks/Env + OS Sync Locks */}
       {density === 'pro' && (
         <div className="grid-2">
           <section className="panel">
             <div className="panel-head">
               <h2 className="panel-title">
                 <span className="panel-code">01-D</span>
-                Multi-Stage Delivery Schedule ({inputs.stages.length})
+                Multi-Stage Delivery Editor ({inputs.stages.length} Stage{inputs.stages.length > 1 ? 's' : ''})
               </h2>
               <button
                 type="button"
@@ -935,23 +1097,82 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
                 <thead>
                   <tr>
                     <th>Stage</th>
-                    <th className="num">Start</th>
-                    <th className="num">Build</th>
+                    <th className="num">Start M</th>
+                    <th className="num">Build mo</th>
                     <th className="num">Yield</th>
-                    <th className="num">Build $/m²</th>
-                    <th className="num">Avg Price</th>
+                    <th>S-Curve</th>
                     <th></th>
                   </tr>
                 </thead>
                 <tbody>
                   {inputs.stages.map((st, idx) => (
                     <tr key={st.id}>
-                      <td>{st.name}</td>
-                      <td className="num">M{st.startMonth}</td>
-                      <td className="num">{st.constructionMonths}m</td>
-                      <td className="num">{st.lotsOrUnits}</td>
-                      <td className="num">{formatAudExact(st.constructionRatePerSqmAud)}</td>
-                      <td className="num">{formatAudCompact(st.avgSalePriceAud)}</td>
+                      <td style={{ fontWeight: 600 }}>{st.name}</td>
+                      <td className="num">
+                        <input
+                          type="number"
+                          min={0}
+                          max={60}
+                          className="input mono"
+                          style={{ width: 58, minHeight: 28, padding: '2px 6px' }}
+                          value={st.startMonth}
+                          onChange={(e) =>
+                            updateInputs((d) => {
+                              d.stages[idx].startMonth = Math.max(0, Math.round(Number(e.target.value) || 0));
+                              return d;
+                            })
+                          }
+                        />
+                      </td>
+                      <td className="num">
+                        <input
+                          type="number"
+                          min={1}
+                          max={60}
+                          className="input mono"
+                          style={{ width: 58, minHeight: 28, padding: '2px 6px' }}
+                          value={st.constructionMonths}
+                          onChange={(e) =>
+                            updateInputs((d) => {
+                              d.stages[idx].constructionMonths = Math.max(1, Math.round(Number(e.target.value) || 1));
+                              return d;
+                            })
+                          }
+                        />
+                      </td>
+                      <td className="num">
+                        <input
+                          type="number"
+                          min={1}
+                          max={2000}
+                          className="input mono"
+                          style={{ width: 64, minHeight: 28, padding: '2px 6px' }}
+                          value={st.lotsOrUnits}
+                          onChange={(e) =>
+                            updateInputs((d) => {
+                              d.stages[idx].lotsOrUnits = Math.max(1, Math.round(Number(e.target.value) || 1));
+                              return d;
+                            })
+                          }
+                        />
+                      </td>
+                      <td>
+                        <select
+                          className="select-compact"
+                          style={{ minHeight: 28, padding: '2px 6px', fontSize: 11.5 }}
+                          value={st.sCurveShape}
+                          onChange={(e) =>
+                            updateInputs((d) => {
+                              d.stages[idx].sCurveShape = e.target.value as SCurveShape;
+                              return d;
+                            })
+                          }
+                        >
+                          <option value="standard">Standard</option>
+                          <option value="front-loaded">Front</option>
+                          <option value="back-loaded">Back</option>
+                        </select>
+                      </td>
                       <td>
                         {idx > 0 && (
                           <button
@@ -978,7 +1199,7 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
                 Physical Site, Earthworks &amp; OS Sync Locks
               </h2>
               <span className="mono muted" style={{ fontSize: 11 }}>
-                Civil {formatAudCompact(derived.cashflow.costBreakdown.totalEarthworksGrossAud)}
+                Civil {formatAudCompact(cf.costBreakdown.totalEarthworksGrossAud)}
               </span>
             </div>
             <div className="field-grid">

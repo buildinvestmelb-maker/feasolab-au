@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import {
   AUSTRALIAN_STATE_LIST,
   buildSensitivityMatrix,
+  buildStateFocusTemplate,
   calculateAnnualLandTax,
   calculateHoldingCostClock,
   calculateStampDuty,
@@ -19,10 +20,13 @@ import {
   runCashflowModel,
   runLenderCreditAudit,
   runMonteCarloSimulation,
+  runPalantirIntelligence,
   runQsRealityAudit,
   runReverseSolveSuite,
   solveResidualLandValue,
+  TEMPLATE_FOCUSES,
 } from '../src/engine';
+import { executeDealDeskCommand } from '../src/engines/ai/dealDeskClient';
 import { buildLiveExcelWorkbookBuffer } from '../src/engines/export/excelWorkbook';
 import { buildCreditPackPdfBlob } from '../src/engines/export/pdfPack';
 
@@ -246,5 +250,51 @@ describe('Feaso Lab. DA — Deterministic Australian Financial Engine', () => {
     expect(fantasyAudit.checks.find((c) => c.id === 'qs-build-rate')?.status).toBe('breach');
     expect(fantasyAudit.checks.find((c) => c.id === 'qs-basement-bay')?.status).toBe('breach');
     expect(fantasyAudit.checks.find((c) => c.id === 'qs-contingency')?.status).toBe('breach');
+  });
+
+  it('generates valid calibrated deals across all 48 State x Focus template combinations', () => {
+    let generated = 0;
+    for (const st of AUSTRALIAN_STATE_LIST) {
+      for (const focus of TEMPLATE_FOCUSES) {
+        const deal = buildStateFocusTemplate(st, focus.id);
+        const cf = runCashflowModel(deal);
+        expect(deal.state).toBe(st);
+        expect(cf.grossRealisationAud).toBeGreaterThan(0);
+        expect(cf.totalDevelopmentCostAud).toBeGreaterThan(0);
+        expect(Number.isFinite(cf.devMarginPct)).toBe(true);
+        generated++;
+      }
+    }
+    expect(generated).toBe(48);
+  });
+
+  it('runs Palantir Decision Intelligence (Conviction Score, Kill-Chain, Causal Bridge, Compound Blueprint) and multi-variable AI stress test', async () => {
+    const base = createVicApartmentsPreset();
+    const cf = runCashflowModel(base);
+    const audit = runLenderCreditAudit(base, cf);
+    const intel = runPalantirIntelligence(base, cf, undefined, audit);
+
+    expect(intel.conviction.overall).toBeGreaterThanOrEqual(0);
+    expect(intel.conviction.overall).toBeLessThanOrEqual(100);
+    expect(intel.conviction.dimensions).toHaveLength(5);
+    expect(intel.killChain.length).toBeGreaterThanOrEqual(2);
+    expect(intel.attribution.length).toBeGreaterThanOrEqual(5);
+    expect(intel.icMemoLines).toHaveLength(5);
+
+    // Compound Blueprint chains multiple levers to lift Margin and RLV over Base Case
+    expect(intel.compoundBlueprint.appliedLevers.length).toBeGreaterThanOrEqual(2);
+    expect(intel.compoundBlueprint.finalMarginPct).toBeGreaterThan(intel.compoundBlueprint.baseMarginPct);
+    expect(intel.compoundBlueprint.finalRlvAud).toBeGreaterThan(intel.compoundBlueprint.baseRlvAud);
+
+    // Multi-variable natural-language stress command executes deterministically
+    const stressCard = await executeDealDeskCommand({
+      prompt: 'Stress test +10% build cost, -5% sales, +150bps rate',
+      inputs: base,
+      result: cf,
+      lenderAudit: audit,
+    });
+    expect(stressCard.headline).toContain('Stress Test');
+    expect(stressCard.deltaSummary).toBeDefined();
+    expect(stressCard.deltaSummary!.marginAfter).toBeLessThan(cf.devMarginPct);
   });
 });

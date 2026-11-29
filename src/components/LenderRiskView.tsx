@@ -20,6 +20,7 @@ import { NumericInput } from './NumericInput';
 export function LenderRiskView() {
   const inputs = useFeasoStore((s) => s.inputs);
   const derived = useFeasoStore((s) => s.derived);
+  const density = useFeasoStore((s) => s.density);
   const sensitivityMode = useFeasoStore((s) => s.sensitivityMode);
   const monteCarlo = useFeasoStore((s) => s.monteCarlo);
   const monteCarloRunning = useFeasoStore((s) => s.monteCarloRunning);
@@ -135,7 +136,7 @@ export function LenderRiskView() {
           </div>
         </div>
 
-        {inputs.lenderMandate.profileId === 'custom' && (
+        {(inputs.lenderMandate.profileId === 'custom' || density === 'pro') && (
           <div className="grid-4">
             <NumericInput
               id="mandate-ltc"

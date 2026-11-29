@@ -4,6 +4,8 @@ import {
   detectHiddenCostAlerts,
   generateDealRescueOptions,
 } from '../../engine/dealRescue';
+import { generateMixArbitrageProposals } from '../../engine/mixOptimizer';
+import { runPalantirIntelligence } from '../../engine/palantirIntel';
 import { solveResidualLandValue } from '../../engine/solvers';
 import type {
   AustralianState,
@@ -36,9 +38,10 @@ function fmtAud(v: number): string {
 }
 
 /**
- * Command-First Deterministic Deal Desk.
- * Never lets an LLM hallucinate financial arithmetic: parses intent, executes audited
- * deterministic solvers, and optionally augments qualitative commentary via /api/ai-deal-desk.
+ * Command-First Deterministic AI Deal Desk.
+ * Supports multi-variable stress tests, compound optimal blueprints, basement elimination,
+ * RLV goal-seek with deferred terms, BTR pivots, state switches, and IC memo synthesis.
+ * Never lets an LLM hallucinate financial arithmetic.
  */
 export async function executeDealDeskCommand(params: {
   prompt: string;
@@ -47,21 +50,106 @@ export async function executeDealDeskCommand(params: {
   lenderAudit: LenderAuditResult;
 }): Promise<DealDeskActionCard> {
   const validationErr = validatePromptInput(params.prompt);
-  if (validationErr) {
-    throw new Error(validationErr);
-  }
+  if (validationErr) throw new Error(validationErr);
 
   const { prompt, inputs, result, lenderAudit } = params;
   const lower = prompt.toLowerCase();
 
-  let headline = 'Deterministic Deal Diagnosis';
+  let headline = 'Deterministic Deal Intelligence';
   let bullets: string[] = [];
   let proposedInputs: FeasibilityInputs | undefined;
   let scenarioName: string | undefined;
 
-  // 1. State switch command
-  const stateMatch = prompt.match(/\b(NSW|VIC|QLD|WA|SA|TAS|ACT|NT)\b/);
-  if (stateMatch && (lower.includes('switch') || lower.includes('move') || lower.includes('test in'))) {
+  // 1. Multi-Variable Stress Test Parser (e.g. "Stress +12% build, -6% sales, +150bps rate")
+  const buildShockMatch = lower.match(/([+-]?\d{1,2}(?:\.\d+)?)\s*%\s*(?:build|construction|cost)/);
+  const saleShockMatch = lower.match(/([+-]?\d{1,2}(?:\.\d+)?)\s*%\s*(?:sales?|revenue|price|rent)/);
+  const rateShockMatch = lower.match(/([+-]?\d{2,4})\s*bps/);
+  const delayShockMatch = lower.match(/\+?\s*(\d{1,2})\s*(?:mo|month)s?\s*delay/);
+
+  if (
+    lower.includes('stress') ||
+    buildShockMatch ||
+    saleShockMatch ||
+    rateShockMatch ||
+    delayShockMatch
+  ) {
+    const buildDelta = buildShockMatch ? Number(buildShockMatch[1]) : lower.includes('stress') ? 10 : 0;
+    const saleDelta = saleShockMatch ? Number(saleShockMatch[1]) : lower.includes('stress') ? -5 : 0;
+    const rateBps = rateShockMatch ? Number(rateShockMatch[1]) : lower.includes('stress') ? 150 : 0;
+    const delayMo = delayShockMatch ? Number(delayShockMatch[1]) : 0;
+
+    const costMult = Math.max(0.4, 1 + buildDelta / 100);
+    const revMult = Math.max(0.4, 1 + saleDelta / 100);
+
+    proposedInputs = {
+      ...inputs,
+      capitalStack: {
+        ...inputs.capitalStack,
+        seniorInterestRatePct: Math.max(0, inputs.capitalStack.seniorInterestRatePct + rateBps / 100),
+        mezzanineInterestRatePct: Math.max(0, inputs.capitalStack.mezzanineInterestRatePct + rateBps / 100),
+      },
+      stages: inputs.stages.map((s) => ({
+        ...s,
+        constructionRatePerSqmAud: Math.round(s.constructionRatePerSqmAud * costMult),
+        avgSalePriceAud: Math.round(s.avgSalePriceAud * revMult),
+        settlementLagMonths: s.settlementLagMonths + delayMo,
+      })),
+      btr: {
+        ...inputs.btr,
+        avgWeeklyRentPerUnitAud: Math.round(inputs.btr.avgWeeklyRentPerUnitAud * revMult),
+      },
+    };
+
+    const stressedCf = runCashflowModel(proposedInputs);
+    const stressedRlv = solveResidualLandValue(proposedInputs, { maxIterations: 24, tolerancePct: 0.04 });
+    scenarioName = `Stress (${buildDelta >= 0 ? '+' : ''}${buildDelta}% / ${saleDelta >= 0 ? '+' : ''}${saleDelta}%)`;
+    headline = `Compound Downside Stress Test: ${stressedCf.devMarginPct.toFixed(1)}% Margin`;
+    bullets = [
+      `Shock applied: Build ${buildDelta >= 0 ? '+' : ''}${buildDelta}%, Sales ${saleDelta >= 0 ? '+' : ''}${saleDelta}%, Rates ${rateBps >= 0 ? '+' : ''}${rateBps} bps${delayMo > 0 ? `, Delay +${delayMo}m` : ''}.`,
+      `Net Profit: ${fmtAud(result.netProfitAud)} → ${fmtAud(stressedCf.netProfitAud)} (Margin ${result.devMarginPct.toFixed(1)}% → ${stressedCf.devMarginPct.toFixed(1)}%).`,
+      `Solved RLV drops to ${fmtAud(stressedRlv.rlvAud)} | Peak Equity ${fmtAud(stressedCf.peakEquityAud)}.`,
+    ];
+  } else if (
+    lower.includes('compound') ||
+    lower.includes('optimal') ||
+    lower.includes('blueprint') ||
+    lower.includes('best structure')
+  ) {
+    // 2. Palantir Compound Multi-Lever Optimal Blueprint
+    const intel = runPalantirIntelligence(inputs, result, undefined, lenderAudit);
+    const bp = intel.compoundBlueprint;
+    proposedInputs = bp.optimizedInputs;
+    scenarioName = 'Compound Blueprint';
+    headline = `${bp.title} — ${bp.finalVerdict.toUpperCase()}`;
+    bullets = [
+      `Chained levers: ${bp.appliedLevers.length > 0 ? bp.appliedLevers.join(' → ') : 'Base already near optimal'}.`,
+      `Dev Margin: ${bp.baseMarginPct.toFixed(1)}% → ${bp.finalMarginPct.toFixed(1)}% | RLV: ${fmtAud(bp.baseRlvAud)} → ${fmtAud(bp.finalRlvAud)}.`,
+      `Peak Equity: ${fmtAud(bp.basePeakEquityAud)} → ${fmtAud(bp.finalPeakEquityAud)} | Conviction Score: ${intel.conviction.overall}/100 (${intel.conviction.grade}).`,
+    ];
+  } else if (lower.includes('ic memo') || lower.includes('investment committee') || lower.includes('brief')) {
+    // 3. Executive IC Memo Brief
+    const intel = runPalantirIntelligence(inputs, result, undefined, lenderAudit);
+    headline = `IC Executive Brief — ${intel.conviction.stance} (${intel.conviction.overall}/100)`;
+    bullets = intel.icMemoLines;
+  } else if (lower.includes('basement') || lower.includes('mix') || lower.includes('cliff')) {
+    // 4. Basement-Cliff & Product-Mix Arbitrage
+    const plays = generateMixArbitrageProposals(inputs);
+    const best = plays[0];
+    if (best) {
+      proposedInputs = best.restructuredInputs;
+      scenarioName = best.tag;
+      headline = `Mix Arbitrage: ${best.title}`;
+      bullets = [
+        `Solved RLV Impact: ${best.deltaRlvAud >= 0 ? '+' : ''}${fmtAud(best.deltaRlvAud)} (New RLV ${fmtAud(best.newRlvAud)}).`,
+        `Basement Levels: B${best.basementLevelsBefore} → B${best.basementLevelsAfter} | Car Bays: ${best.totalCarBays} | Pre-Sale Cover: ${best.newPreSaleCoverPct.toFixed(0)}%.`,
+        `Dev Margin: ${result.devMarginPct.toFixed(1)}% → ${best.newMarginPct.toFixed(1)}% (${best.totalUnits} units).`,
+      ];
+    }
+  } else if (
+    prompt.match(/\b(NSW|VIC|QLD|WA|SA|TAS|ACT|NT)\b/) &&
+    (lower.includes('switch') || lower.includes('move') || lower.includes('test in') || lower.includes('compare'))
+  ) {
+    const stateMatch = prompt.match(/\b(NSW|VIC|QLD|WA|SA|TAS|ACT|NT)\b/)!;
     const targetState = stateMatch[1] as AustralianState;
     proposedInputs = { ...inputs, state: targetState };
     scenarioName = `${targetState} Statutory Test`;
@@ -72,10 +160,19 @@ export async function executeDealDeskCommand(params: {
       `Statutory Levies: ${fmtAud(result.infrastructureLevy.totalLevyAud)} → ${fmtAud(nextRes.infrastructureLevy.totalLevyAud)}`,
       `Dev Margin: ${result.devMarginPct.toFixed(1)}% → ${nextRes.devMarginPct.toFixed(1)}%`,
     ];
-  } else if (lower.includes('rlv') || lower.includes('max land') || lower.includes('land bid') || lower.includes('land price')) {
-    // 2. Goal-seek Max Land Bid RLV (optionally with deferred settlement)
-    const marginMatch = lower.match(/(\d{1,2}(?:\.\d+)?)\s*%/);
-    const targetMargin = marginMatch ? Math.min(45, Math.max(5, Number(marginMatch[1]))) : inputs.targetMarginPct;
+  } else if (
+    lower.includes('rlv') ||
+    lower.includes('max land') ||
+    lower.includes('land bid') ||
+    lower.includes('land price')
+  ) {
+    const pctMatch = lower.match(/(\d{1,2}(?:\.\d+)?)\s*%/);
+    const useIrr = lower.includes('irr');
+    const targetVal = pctMatch
+      ? Math.min(50, Math.max(5, Number(pctMatch[1])))
+      : useIrr
+        ? inputs.targetIrrPct
+        : inputs.targetMarginPct;
     const deferMatch = lower.match(/(\d{1,2})\s*(?:-|\s)?month/);
     const working: FeasibilityInputs = deferMatch
       ? {
@@ -86,20 +183,23 @@ export async function executeDealDeskCommand(params: {
         }
       : { ...inputs };
     const rlv = solveResidualLandValue(working, {
-      targetMetric: 'margin',
-      targetMarginPct: targetMargin,
+      targetMetric: useIrr ? 'irr' : 'margin',
+      targetMarginPct: targetVal,
+      targetIrrPct: targetVal,
     });
     proposedInputs = {
       ...working,
       landPriceAud: rlv.rlvAud,
-      targetMarginPct: targetMargin,
+      optionFeeAud: working.putCallOptionEnabled ? Math.round(rlv.rlvAud * 0.05) : 0,
+      targetMarginPct: useIrr ? inputs.targetMarginPct : targetVal,
+      targetIrrPct: useIrr ? targetVal : inputs.targetIrrPct,
     };
     scenarioName = deferMatch
-      ? `RLV @ ${targetMargin}% (${deferMatch[1]}m Deferred)`
-      : `RLV @ ${targetMargin}% Margin`;
+      ? `RLV @ ${targetVal}% (${deferMatch[1]}m P&C)`
+      : `RLV @ ${targetVal}% ${useIrr ? 'IRR' : 'Margin'}`;
     headline = `Solved Max Land Bid: ${fmtAud(rlv.rlvAud)}`;
     bullets = [
-      `Target: ${targetMargin.toFixed(1)}% Dev Margin → RLV ${fmtAud(rlv.rlvAud)} (${fmtAud(rlv.rlvPerSqmGrossAud)}/m² site, ${fmtAud(rlv.rlvPerLotOrUnitAud)}/unit).`,
+      `Target: ${targetVal.toFixed(1)}% ${useIrr ? 'Equity IRR' : 'Dev Margin'} → RLV ${fmtAud(rlv.rlvAud)} (${fmtAud(rlv.rlvPerSqmGrossAud)}/m² site, ${fmtAud(rlv.rlvPerLotOrUnitAud)}/unit).`,
       `Spread vs current land ask (${fmtAud(inputs.landPriceAud)}): ${rlv.deltaVsCurrentLandAud >= 0 ? '+' : ''}${fmtAud(rlv.deltaVsCurrentLandAud)}.`,
       `Stamp duty at solved RLV: ${fmtAud(rlv.stampDutyAtRlvAud)}.`,
     ];
@@ -110,19 +210,26 @@ export async function executeDealDeskCommand(params: {
     headline = `BTR Hold Conversion — YoC ${nextRes.btr.yieldOnCostPct.toFixed(2)}%`;
     bullets = [
       `Stabilised NOI: ${fmtAud(nextRes.btr.stabilisedNoiAud)}/yr → Terminal Value ${fmtAud(nextRes.btr.stabilisedTerminalValueAud)} @ ${inputs.btr.stabilisedCapRatePct}% cap.`,
-      `Stabilised DSCR: ${nextRes.btr.stabilisedDscr.toFixed(2)}x | Equity left in deal after ${inputs.btr.refinanceLvrPct}% refi: ${fmtAud(nextRes.btr.equityLeftInDealAud)}.`,
+      `Stabilised DSCR: ${nextRes.btr.stabilisedDscr.toFixed(2)}x | Equity left after ${inputs.btr.refinanceLvrPct}% refi: ${fmtAud(nextRes.btr.equityLeftInDealAud)}.`,
       nextRes.gst.isResidentialBtrTrap
         ? `Residential BTR GST trap: ${fmtAud(nextRes.gst.nonRecoverableGstDragAud)} construction ITCs non-recoverable.`
         : 'Commercial BTR: construction ITCs remain recoverable.',
     ];
-  } else if (lower.includes('stage') || lower.includes('recycle') || lower.includes('rescue') || lower.includes('bankable') || lower.includes('credit') || lower.includes('fix')) {
+  } else if (
+    lower.includes('stage') ||
+    lower.includes('recycle') ||
+    lower.includes('rescue') ||
+    lower.includes('bankable') ||
+    lower.includes('credit') ||
+    lower.includes('fix')
+  ) {
     const rescues = generateDealRescueOptions(inputs, result);
     const best = rescues[0];
     const failing = lenderAudit.checks.filter((c) => c.severity !== 'pass');
     headline =
       failing.length > 0
         ? `${lenderAudit.profileName}: ${lenderAudit.breachCount} Breach · Top Fix Ready`
-        : `Deal Bankable — Top Capital Optimisation Ready`;
+        : 'Deal Bankable — Top Capital Optimisation Ready';
     bullets = [
       ...(failing.length > 0
         ? failing.slice(0, 3).map((c) => `${c.severity.toUpperCase()} ${c.label}: ${c.measuredLabel} (limit ${c.requiredLabel}).`)
@@ -135,23 +242,22 @@ export async function executeDealDeskCommand(params: {
     ];
     if (best) {
       proposedInputs = best.restructuredInputs;
-      scenarioName = best.title.slice(0, 28);
+      scenarioName = best.title.slice(0, 26);
     }
   } else {
     const clock = calculateHoldingCostClock(inputs, result);
     const alerts = detectHiddenCostAlerts(inputs, result, clock);
-    const rlv = solveResidualLandValue(inputs);
-    headline = `Snapshot: ${result.devMarginPct.toFixed(1)}% Margin · ${lenderAudit.verdict.toUpperCase()}`;
+    const intel = runPalantirIntelligence(inputs, result, undefined, lenderAudit);
+    headline = `Intel Snapshot: Conviction ${intel.conviction.overall}/100 (${intel.conviction.grade})`;
     bullets = [
-      `RLV @ ${inputs.targetMarginPct}% target: ${fmtAud(rlv.rlvAud)} (Δ ${rlv.deltaVsCurrentLandAud >= 0 ? '+' : ''}${fmtAud(rlv.deltaVsCurrentLandAud)} vs current land).`,
-      `Delay burn clock: ${fmtAud(clock.dailyBurnAud)}/day (${fmtAud(clock.totalMonthlyBurnAud)}/mo).`,
-      ...(alerts[0] ? [`Top hidden-cost flag: ${alerts[0].title} (${alerts[0].metric}).`] : []),
+      `Stance: ${intel.conviction.stance} | Margin ${result.devMarginPct.toFixed(1)}% | Delay burn ${fmtAud(clock.dailyBurnAud)}/day.`,
+      ...(intel.killChain[0] ? [`#1 Threat: ${intel.killChain[0].title} (${intel.killChain[0].metricTag}).`] : []),
+      ...(alerts[0] ? [`Hidden Cost: ${alerts[0].title} (${alerts[0].metric}).`] : []),
     ];
   }
 
   let provider: DealDeskActionCard['provider'] = 'deterministic-solver';
 
-  // Optional cloud AI concise bullet synthesis (strictly server-side keys; deterministic math remains authoritative)
   try {
     const resp = await fetch('/api/ai-deal-desk', {
       method: 'POST',
@@ -179,7 +285,7 @@ export async function executeDealDeskCommand(params: {
       }
     }
   } catch {
-    // Offline or serverless unavailable — deterministic result remains 100% functional
+    // Offline/serverless fallback
   }
 
   let deltaSummary: DealDeskActionCard['deltaSummary'];

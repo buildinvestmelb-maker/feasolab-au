@@ -20,9 +20,11 @@ import { NumericInput } from './NumericInput';
 export function CashflowTaxView() {
   const inputs = useFeasoStore((s) => s.inputs);
   const derived = useFeasoStore((s) => s.derived);
+  const density = useFeasoStore((s) => s.density);
   const updateInputs = useFeasoStore((s) => s.updateInputs);
   const [showLedger, setShowLedger] = useState(false);
 
+  const ledgerExpanded = showLedger || density === 'pro';
   const cf = derived.cashflow;
   const preset = AU_STATUTORY_PRESETS[inputs.state];
   const chartData = cf.monthly.map((m) => ({
@@ -285,6 +287,58 @@ export function CashflowTaxView() {
               </div>
             )}
 
+            {density === 'pro' && (
+              <div
+                style={{
+                  borderTop: '1px solid var(--border)',
+                  paddingTop: 10,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <span className="badge badge-amber" style={{ alignSelf: 'flex-start' }}>
+                  PRO · STATUTORY OVERRIDES
+                </span>
+                <div className="field-grid">
+                  <NumericInput
+                    id="pro-duty-override"
+                    label="Custom Duty Override (0=Auto)"
+                    unit="%"
+                    value={inputs.statutoryOverrides.customStampDutyRatePct ?? 0}
+                    min={0}
+                    max={25}
+                    onValidChange={(v) =>
+                      updateInputs((d) => ({
+                        ...d,
+                        statutoryOverrides: {
+                          ...d.statutoryOverrides,
+                          customStampDutyRatePct: v > 0 ? v : null,
+                        },
+                      }))
+                    }
+                  />
+                  <NumericInput
+                    id="pro-levy-override"
+                    label="Custom Levy / Unit (0=Auto)"
+                    unit="AUD/u"
+                    value={inputs.statutoryOverrides.customInfrastructureLevyPerUnitAud ?? 0}
+                    min={0}
+                    max={500_000}
+                    onValidChange={(v) =>
+                      updateInputs((d) => ({
+                        ...d,
+                        statutoryOverrides: {
+                          ...d.statutoryOverrides,
+                          customInfrastructureLevyPerUnitAud: v > 0 ? v : null,
+                        },
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="muted" style={{ fontSize: 11.5 }}>
               {preset.notes}
             </div>
@@ -424,6 +478,53 @@ export function CashflowTaxView() {
             </div>
           )}
 
+          {density === 'pro' && inputs.capitalStack.jvEnabled && (
+            <div className="field-grid-3">
+              <NumericInput
+                id="pro-jv-share"
+                label="Sponsor Equity Share"
+                unit="%"
+                value={inputs.capitalStack.developerEquitySharePct}
+                min={5}
+                max={95}
+                onValidChange={(v) =>
+                  updateInputs((d) => ({
+                    ...d,
+                    capitalStack: { ...d.capitalStack, developerEquitySharePct: v },
+                  }))
+                }
+              />
+              <NumericInput
+                id="pro-jv-hurdle"
+                label="Preferred IRR Hurdle"
+                unit="% p.a."
+                value={inputs.capitalStack.preferredIrrHurdlePct}
+                min={0}
+                max={40}
+                onValidChange={(v) =>
+                  updateInputs((d) => ({
+                    ...d,
+                    capitalStack: { ...d.capitalStack, preferredIrrHurdlePct: v },
+                  }))
+                }
+              />
+              <NumericInput
+                id="pro-jv-promote"
+                label="Sponsor Promote Split"
+                unit="%"
+                value={inputs.capitalStack.promoteSplitDeveloperPct}
+                min={10}
+                max={90}
+                onValidChange={(v) =>
+                  updateInputs((d) => ({
+                    ...d,
+                    capitalStack: { ...d.capitalStack, promoteSplitDeveloperPct: v },
+                  }))
+                }
+              />
+            </div>
+          )}
+
           {inputs.capitalStack.jvEnabled && (
             <div className="table-scroll">
               <table className="data-table">
@@ -461,23 +562,24 @@ export function CashflowTaxView() {
         </section>
       </div>
 
-      {/* Expandable Monthly Cashflow Ledger */}
+      {/* Expandable Monthly Cashflow Ledger (auto-expanded in Pro Mode) */}
       <section className="panel">
         <div className="panel-head">
           <h2 className="panel-title">
             <span className="panel-code">02-D</span>
             Monthly Cashflow Ledger ({cf.monthly.length} periods)
+            {density === 'pro' && <span className="badge badge-amber">PRO AUTO-OPEN</span>}
           </h2>
           <button
             type="button"
             className="btn btn-sm"
             onClick={() => setShowLedger((prev) => !prev)}
           >
-            {showLedger ? 'Collapse Ledger' : 'Expand Full Monthly Table'}
+            {ledgerExpanded ? 'Collapse Ledger' : 'Expand Full Monthly Table'}
           </button>
         </div>
 
-        {showLedger && (
+        {ledgerExpanded && (
           <div className="table-scroll" style={{ maxHeight: 380, overflowY: 'auto' }}>
             <table className="data-table">
               <thead>

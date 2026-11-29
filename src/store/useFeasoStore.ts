@@ -13,8 +13,10 @@ import {
   MAX_SCENARIOS,
   runCashflowModel,
   runLenderCreditAudit,
+  runPalantirIntelligence,
   runQsRealityAudit,
   runReverseSolveSuite,
+  type PalantirIntelligenceReport,
 } from '../engine';
 import type {
   BreakEvenThresholds,
@@ -51,6 +53,7 @@ interface DerivedModel {
   mixProposals: MixArbitrageProposal[];
   sensitivity: SensitivityMatrixResult;
   breakEven: BreakEvenThresholds;
+  intel: PalantirIntelligenceReport;
 }
 
 function deepClone<T>(obj: T): T {
@@ -73,6 +76,14 @@ function computeDerived(
   const mixProposals = generateMixArbitrageProposals(inputs);
   const sensitivity = buildSensitivityMatrix(inputs, sensMode);
   const breakEven = computeBreakEvenThresholds(inputs);
+  const intel = runPalantirIntelligence(
+    inputs,
+    cashflow,
+    reverseSolve.rlv,
+    lenderAudit,
+    qsAudit,
+    breakEven,
+  );
   return {
     cashflow,
     reverseSolve,
@@ -85,6 +96,7 @@ function computeDerived(
     mixProposals,
     sensitivity,
     breakEven,
+    intel,
   };
 }
 

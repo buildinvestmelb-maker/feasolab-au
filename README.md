@@ -6,8 +6,16 @@
 
 ## Commercial Capabilities
 
+- **Palantir-Grade Decision Intelligence & AI Command Rail (`src/engine/palantirIntel.ts`, `src/components/IntelligenceDrawer.tsx`, `⌘K`)**
+  - **Institutional Conviction Index (`0–100`, `AAA`–`CCC`):** Live 5-dimension deterministic deal grading (`COMMIT` / `RESTRUCTURE` / `PASS / RE-BID`) pinned in the top bar and KPI strip.
+  - **Compound Multi-Lever Optimal Blueprint:** Chains physical Basement-Cliff Mix + Margin Scheme + 12-Month Put & Call + RLV Re-Bid + Credit Mandate Alignment in sequence with 1-click Execute or Clone to Arena.
+  - **Deal Kill-Chain & Causal RLV Attribution Bridge:** Ranked existential threats with dollar exposure + 1-click remediation fixes, alongside a causal GRV → Costs → Taxes → Carry → RLV dollar waterfall.
+  - **Multi-Variable AI Stress Console & Zero-Fluff IC Brief:** Natural-language compound stress tests (`+10% build, -5% sales, +150bps rate`) and 1-click Investment Committee executive brief copy.
+- **48 Calibrated Australian Templates (`src/engine/presets.ts`) & Quick / Pro Terminal Mode**
+  - Cascading **State (`NSW`..`NT`) → Focus (`Apartments`, `Townhouses`, `Land Subdivision`, `Build-to-Rent`, `Mixed-Use`, `Commercial / Industrial`)** selector calibrated to regional land prices, QS build rates, statutory levies, and exit yields.
+  - **Pro Terminal Mode** unlocks live above-the-fold Unit Economics telemetry (`Land/unit`, `TDC/m² GFA`, `GRV/m² NSA`, `Delay Burn $/day`), inline Multi-Stage Delivery scheduling, custom Duty/Levy overrides, JV Promote Waterfall controls, editable Lender Mandate caps, and expanded institutional scenario metrics.
 - **Zero-Entry Structured AI Document Ingestion (`src/engines/ingest/documentParser.ts`, `api/ai-extract.ts`)**
-  - Drop Information Memorandums (IM), Contracts of Sale, QS Cost Plans, Planning Reports, or Sales Price Lists (`.pdf`, `.xlsx`, `.xls`, `.csv`, `.docx`, `.json`, max `25 MB`).
+  - Drop Information Memorandums (IM), Contracts of Sale, QS Cost Plans, Planning Reports, or Sales Price Lists (`.pdf`, `.xlsx`, `.xls`, `.csv`, `.docx`, `.json`, max `25 MB`), or trigger the 1-click **Test Sample IM / QS** extractor.
   - Extracts assumptions, GST Margin Scheme / Put & Call clauses, and DD red flags (contamination, heritage, easements, flood) into a **Cited Diff Table** with verbatim page/row proof excerpts and Accept/Reject controls.
 - **Vendor Indifference Curve — Live Negotiation Table (`src/engine/vendorNegotiation.ts`)**
   - Solves exact equivalent land prices across **60-Day Cash**, **6-Month Standard**, **12-Month & 18-Month Put & Call Options**, and **Land-Contribution JV** holding Equity IRR % (or Dev Margin %) strictly constant — plus interactive Settlement & Option Fee sliders and 1-click Term Sheet copy.

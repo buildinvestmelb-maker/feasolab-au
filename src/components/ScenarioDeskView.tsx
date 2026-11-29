@@ -24,10 +24,11 @@ interface ScenarioDeskViewProps {
 }
 
 const QUICK_COMMANDS = [
+  'Build compound optimal blueprint',
+  'Stress +10% build cost, -5% sales, +150bps rate',
   'Solve max land bid for 20% margin with 12-month deferred settlement',
-  'Flag why credit fails and rank top fix',
-  'Convert to Build-to-Rent hold and check DSCR & GST trap',
-  'Switch to NSW and compare statutory tax impact',
+  'Eliminate basement cliff via product mix',
+  'Generate IC memo brief',
 ];
 
 export function ScenarioDeskView({ onNotice }: ScenarioDeskViewProps) {
@@ -35,6 +36,7 @@ export function ScenarioDeskView({ onNotice }: ScenarioDeskViewProps) {
   const activeScenarioId = useFeasoStore((s) => s.activeScenarioId);
   const inputs = useFeasoStore((s) => s.inputs);
   const derived = useFeasoStore((s) => s.derived);
+  const density = useFeasoStore((s) => s.density);
   const switchScenario = useFeasoStore((s) => s.switchScenario);
   const cloneScenario = useFeasoStore((s) => s.cloneScenario);
   const deleteScenario = useFeasoStore((s) => s.deleteScenario);
@@ -261,6 +263,50 @@ export function ScenarioDeskView({ onNotice }: ScenarioDeskViewProps) {
                   </td>
                 ))}
               </tr>
+              {density === 'pro' && (
+                <>
+                  <tr>
+                    <td>All-In TDC / m² GFA</td>
+                    {evaluatedScenarios.map(({ sc, cf }) => (
+                      <td key={sc.id} className="mono">
+                        {formatAudExact(cf.costPerSqmGfaAud)}/m²
+                      </td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <td>GRV / m² NSA</td>
+                    {evaluatedScenarios.map(({ sc, cf }) => (
+                      <td key={sc.id} className="mono">
+                        {formatAudExact(cf.revenuePerSqmNsaAud)}/m²
+                      </td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <td>Net GST Payable</td>
+                    {evaluatedScenarios.map(({ sc, cf }) => (
+                      <td key={sc.id} className="mono">
+                        {formatAudExact(cf.gst.netGstPayableAud)}
+                      </td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <td>Total Finance Carry</td>
+                    {evaluatedScenarios.map(({ sc, cf }) => (
+                      <td key={sc.id} className="mono">
+                        {formatAudCompact(cf.costBreakdown.totalFinanceCostsAud)}
+                      </td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <td>Sponsor IRR / MOIC</td>
+                    {evaluatedScenarios.map(({ sc, cf }) => (
+                      <td key={sc.id} className="mono">
+                        {formatPct(cf.jvWaterfall.developerIrrPct)} · {cf.jvWaterfall.developerMoic.toFixed(2)}x
+                      </td>
+                    ))}
+                  </tr>
+                </>
+              )}
               <tr>
                 <td>Lender Bankability</td>
                 {evaluatedScenarios.map(({ sc, audit }) => (
