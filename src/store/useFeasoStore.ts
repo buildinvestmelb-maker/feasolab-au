@@ -1,0 +1,431 @@
+import { create } from 'zustand';
+import type { SiteProject } from '../bridge/types';
+import {
+  buildSensitivityMatrix,
+  calculateHoldingCostClock,
+  computeBreakEvenThresholds,
+  createVicApartmentsPreset,
+  detectHiddenCostAlerts,
+  generateDealRescueOptions,
+  LENDER_MANDATE_PRESETS,
+  MAX_SCENARIOS,
+  runCashflowModel,
+  runLenderCreditAudit,
+  runReverseSolveSuite,
+} from '../engine';
+import type {
+  BreakEvenThresholds,
+  CashflowResult,
+  DealRescueOption,
+  DealScenario,
+  FeasibilityInputs,
+  HiddenCostAlert,
+  HoldingCostClock,
+  LenderAuditResult,
+  LenderProfileId,
+  MonteCarloResult,
+  ReverseSolveSuite,
+  SavedDealRecord,
+  SensitivityMatrixResult,
+} from '../engine/types';
+
+export type WorkspaceTab = 'deal' | 'cashflow' | 'solve' | 'lender' | 'scenarios';
+export type InputDensity = 'quick' | 'pro';
+export type ThemeMode = 'dark' | 'light';
+
+interface DerivedModel {
+  cashflow: CashflowResult;
+  reverseSolve: ReverseSolveSuite;
+  lenderAudit: LenderAuditResult;
+  holdingClock: HoldingCostClock;
+  hiddenAlerts: HiddenCostAlert[];
+  rescueOptions: DealRescueOption[];
+  sensitivity: SensitivityMatrixResult;
+  breakEven: BreakEvenThresholds;
+}
+
+function deepClone<T>(obj: T): T {
+  return JSON.parse(JSON.stringify(obj)) as T;
+}
+
+function computeDerived(
+  inputs: FeasibilityInputs,
+  sensMode: 'cost-vs-revenue' | 'rate-vs-delay',
+): DerivedModel {
+  const cashflow = runCashflowModel(inputs);
+  const reverseSolve = runReverseSolveSuite(inputs);
+  const lenderAudit = runLenderCreditAudit(inputs, cashflow);
+  const holdingClock = calculateHoldingCostClock(inputs, cashflow);
+  const hiddenAlerts = detectHiddenCostAlerts(inputs, cashflow, holdingClock);
+  const rescueOptions = generateDealRescueOptions(inputs, cashflow);
+  const sensitivity = buildSensitivityMatrix(inputs, sensMode);
+  const breakEven = computeBreakEvenThresholds(inputs);
+  return {
+    cashflow,
+    reverseSolve,
+    lenderAudit,
+    holdingClock,
+    hiddenAlerts,
+    rescueOptions,
+    sensitivity,
+    breakEven,
+  };
+}
+
+function createInitialScenario(inputs: FeasibilityInputs): DealScenario {
+  return {
+    id: 'scen-base',
+    name: 'Base Case',
+    tag: 'Primary',
+    createdAt: new Date().toISOString(),
+    inputs: deepClone(inputs),
+  };
+}
+
+export interface FeasoStoreState {
+  dealId: string;
+  revision: number;
+  activeTab: WorkspaceTab;
+  density: InputDensity;
+  theme: ThemeMode;
+  sensitivityMode: 'cost-vs-revenue' | 'rate-vs-delay';
+  scenarios: DealScenario[];
+  activeScenarioId: string;
+  inputs: FeasibilityInputs;
+  derived: DerivedModel;
+  monteCarlo: MonteCarloResult | null;
+  monteCarloRunning: boolean;
+  past: FeasibilityInputs[];
+  future: FeasibilityInputs[];
+  embeddedInOS: boolean;
+  lastSyncedApp: string | null;
+
+  setTab: (tab: WorkspaceTab) => void;
+  setDensity: (density: InputDensity) => void;
+  toggleTheme: () => void;
+  setSensitivityMode: (mode: 'cost-vs-revenue' | 'rate-vs-delay') => void;
+  updateInputs: (updater: (draft: FeasibilityInputs) => FeasibilityInputs, recordUndo?: boolean) => void;
+  replaceInputs: (next: FeasibilityInputs, recordUndo?: boolean) => void;
+  selectLenderProfile: (profileId: LenderProfileId) => void;
+  loadPreset: (inputs: FeasibilityInputs) => void;
+  loadSavedDeal: (deal: SavedDealRecord) => void;
+  setDealId: (id: string) => void;
+
+  // Scenario Arena (max 4 isolated scenarios)
+  switchScenario: (scenarioId: string) => void;
+  cloneScenario: (name: string, tag: string, customInputs?: FeasibilityInputs) => string | null;
+  renameScenario: (scenarioId: string, name: string) => void;
+  deleteScenario: (scenarioId: string) => void;
+
+  // Undo / Redo
+  undo: () => void;
+  redo: () => void;
+
+  // Monte Carlo state
+  setMonteCarloResult: (result: MonteCarloResult | null) => void;
+  setMonteCarloRunning: (running: boolean) => void;
+
+  // Ecosystem bridge
+  setEmbeddedInOS: (embedded: boolean) => void;
+  applyEcosystemSync: (project: SiteProject, sourceAppId?: string) => void;
+}
+
+const initialInputs = createVicApartmentsPreset();
+const initialScenario = createInitialScenario(initialInputs);
+const initialDerived = computeDerived(initialInputs, 'cost-vs-revenue');
+
+export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
+  dealId: '',
+  revision: 1,
+  activeTab: 'deal',
+  density: 'quick',
+  theme: 'dark',
+  sensitivityMode: 'cost-vs-revenue',
+  scenarios: [initialScenario],
+  activeScenarioId: initialScenario.id,
+  inputs: initialInputs,
+  derived: initialDerived,
+  monteCarlo: null,
+  monteCarloRunning: false,
+  past: [],
+  future: [],
+  embeddedInOS: false,
+  lastSyncedApp: null,
+
+  setTab: (tab) => set({ activeTab: tab }),
+  setDensity: (density) => set({ density }),
+  toggleTheme: () =>
+    set((state) => {
+      const next: ThemeMode = state.theme === 'dark' ? 'light' : 'dark';
+      if (typeof document !== 'undefined') {
+        document.documentElement.setAttribute('data-theme', next);
+      }
+      return { theme: next };
+    }),
+
+  setSensitivityMode: (mode) =>
+    set((state) => ({
+      sensitivityMode: mode,
+      derived: {
+        ...state.derived,
+        sensitivity: buildSensitivityMatrix(state.inputs, mode),
+      },
+    })),
+
+  updateInputs: (updater, recordUndo = true) =>
+    set((state) => {
+      const prev = deepClone(state.inputs);
+      const next = updater(deepClone(state.inputs));
+      const nextScenarios = state.scenarios.map((sc) =>
+        sc.id === state.activeScenarioId ? { ...sc, inputs: deepClone(next) } : sc,
+      );
+      return {
+        inputs: next,
+        scenarios: nextScenarios,
+        derived: computeDerived(next, state.sensitivityMode),
+        revision: state.revision + 1,
+        past: recordUndo ? [...state.past.slice(-24), prev] : state.past,
+        future: recordUndo ? [] : state.future,
+      };
+    }),
+
+  replaceInputs: (next, recordUndo = true) =>
+    set((state) => {
+      const cloned = deepClone(next);
+      const nextScenarios = state.scenarios.map((sc) =>
+        sc.id === state.activeScenarioId ? { ...sc, inputs: deepClone(cloned) } : sc,
+      );
+      return {
+        inputs: cloned,
+        scenarios: nextScenarios,
+        derived: computeDerived(cloned, state.sensitivityMode),
+        revision: state.revision + 1,
+        past: recordUndo ? [...state.past.slice(-24), deepClone(state.inputs)] : state.past,
+        future: recordUndo ? [] : state.future,
+      };
+    }),
+
+  selectLenderProfile: (profileId) =>
+    get().updateInputs((d) => ({
+      ...d,
+      lenderMandate: { ...LENDER_MANDATE_PRESETS[profileId] },
+    })),
+
+  loadPreset: (presetInputs) => {
+    const fresh = deepClone(presetInputs);
+    const baseScen = createInitialScenario(fresh);
+    set((state) => ({
+      dealId: '',
+      revision: state.revision + 1,
+      scenarios: [baseScen],
+      activeScenarioId: baseScen.id,
+      inputs: fresh,
+      derived: computeDerived(fresh, state.sensitivityMode),
+      monteCarlo: null,
+      past: [],
+      future: [],
+    }));
+  },
+
+  loadSavedDeal: (deal) => {
+    const scenarios =
+      deal.scenarios && deal.scenarios.length > 0
+        ? deepClone(deal.scenarios)
+        : [createInitialScenario(createVicApartmentsPreset())];
+    const activeScen =
+      scenarios.find((s) => s.id === deal.activeScenarioId) ?? scenarios[0];
+    set((state) => ({
+      dealId: deal.id,
+      revision: state.revision + 1,
+      scenarios,
+      activeScenarioId: activeScen.id,
+      inputs: deepClone(activeScen.inputs),
+      derived: computeDerived(activeScen.inputs, state.sensitivityMode),
+      monteCarlo: null,
+      past: [],
+      future: [],
+    }));
+  },
+
+  setDealId: (id) => set({ dealId: id }),
+
+  switchScenario: (scenarioId) =>
+    set((state) => {
+      const target = state.scenarios.find((s) => s.id === scenarioId);
+      if (!target || target.id === state.activeScenarioId) return state;
+      const cloned = deepClone(target.inputs);
+      return {
+        activeScenarioId: target.id,
+        inputs: cloned,
+        derived: computeDerived(cloned, state.sensitivityMode),
+        monteCarlo: null,
+      };
+    }),
+
+  cloneScenario: (name, tag, customInputs) => {
+    const state = get();
+    if (state.scenarios.length >= MAX_SCENARIOS) return null;
+    const id = `scen-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+    const source = deepClone(customInputs ?? state.inputs);
+    const created: DealScenario = {
+      id,
+      name: name.trim() || `Scenario ${state.scenarios.length + 1}`,
+      tag: tag.trim() || 'Variant',
+      createdAt: new Date().toISOString(),
+      inputs: source,
+    };
+    set({
+      scenarios: [...state.scenarios, created],
+      activeScenarioId: id,
+      inputs: deepClone(source),
+      derived: computeDerived(source, state.sensitivityMode),
+      revision: state.revision + 1,
+      monteCarlo: null,
+    });
+    return id;
+  },
+
+  renameScenario: (scenarioId, name) =>
+    set((state) => ({
+      scenarios: state.scenarios.map((s) =>
+        s.id === scenarioId ? { ...s, name: name.trim() || s.name } : s,
+      ),
+      revision: state.revision + 1,
+    })),
+
+  deleteScenario: (scenarioId) =>
+    set((state) => {
+      if (state.scenarios.length <= 1) return state;
+      const remaining = state.scenarios.filter((s) => s.id !== scenarioId);
+      const nextActive =
+        state.activeScenarioId === scenarioId ? remaining[0] : remaining.find((s) => s.id === state.activeScenarioId) ?? remaining[0];
+      return {
+        scenarios: remaining,
+        activeScenarioId: nextActive.id,
+        inputs: deepClone(nextActive.inputs),
+        derived: computeDerived(nextActive.inputs, state.sensitivityMode),
+        revision: state.revision + 1,
+      };
+    }),
+
+  undo: () =>
+    set((state) => {
+      if (state.past.length === 0) return state;
+      const previous = state.past[state.past.length - 1];
+      const nextScenarios = state.scenarios.map((s) =>
+        s.id === state.activeScenarioId ? { ...s, inputs: deepClone(previous) } : s,
+      );
+      return {
+        inputs: deepClone(previous),
+        scenarios: nextScenarios,
+        derived: computeDerived(previous, state.sensitivityMode),
+        past: state.past.slice(0, -1),
+        future: [deepClone(state.inputs), ...state.future.slice(0, 24)],
+        revision: state.revision + 1,
+      };
+    }),
+
+  redo: () =>
+    set((state) => {
+      if (state.future.length === 0) return state;
+      const next = state.future[0];
+      const nextScenarios = state.scenarios.map((s) =>
+        s.id === state.activeScenarioId ? { ...s, inputs: deepClone(next) } : s,
+      );
+      return {
+        inputs: deepClone(next),
+        scenarios: nextScenarios,
+        derived: computeDerived(next, state.sensitivityMode),
+        past: [...state.past.slice(-24), deepClone(state.inputs)],
+        future: state.future.slice(1),
+        revision: state.revision + 1,
+      };
+    }),
+
+  setMonteCarloResult: (result) => set({ monteCarlo: result }),
+  setMonteCarloRunning: (running) => set({ monteCarloRunning: running }),
+  setEmbeddedInOS: (embedded) => set({ embeddedInOS: embedded }),
+
+  applyEcosystemSync: (project, sourceAppId) => {
+    const state = get();
+    const cur = deepClone(state.inputs);
+    const locks = cur.syncLocks;
+
+    if (project.name && !cur.projectName) cur.projectName = project.name;
+    if (project.location?.state) cur.state = project.location.state;
+    if (project.location?.address) cur.address = project.location.address;
+    if (project.location?.lga) cur.lga = project.location.lga;
+
+    if (!locks.siteAreaLocked && project.geometry) {
+      if (project.geometry.parcelId) cur.parcelId = project.geometry.parcelId;
+      if (project.geometry.grossAreaSqm && project.geometry.grossAreaSqm >= 80) {
+        cur.grossAreaSqm = Math.round(project.geometry.grossAreaSqm);
+      }
+      if (project.geometry.netDevelopableAreaSqm && project.geometry.netDevelopableAreaSqm >= 80) {
+        cur.netDevelopableAreaSqm = Math.round(project.geometry.netDevelopableAreaSqm);
+      }
+    }
+
+    if (!locks.earthworksLocked && project.earthworks) {
+      if (typeof project.earthworks.cutVolumeM3 === 'number') {
+        cur.earthworks.cutM3 = Math.max(0, Math.round(project.earthworks.cutVolumeM3));
+      }
+      if (typeof project.earthworks.fillVolumeM3 === 'number') {
+        cur.earthworks.fillM3 = Math.max(0, Math.round(project.earthworks.fillVolumeM3));
+      }
+      if (typeof project.earthworks.netBalanceM3 === 'number') {
+        cur.earthworks.netSpoilM3 = Math.round(project.earthworks.netBalanceM3);
+      }
+    }
+
+    if (!locks.massingLocked && project.massing && cur.stages[0]) {
+      const yieldVal = project.massing.dwellingYield ?? project.massing.lotYield;
+      if (typeof yieldVal === 'number' && yieldVal >= 1) {
+        cur.stages[0].lotsOrUnits = Math.round(yieldVal);
+      }
+      if (typeof project.massing.grossFloorAreaSqm === 'number' && project.massing.grossFloorAreaSqm > 0) {
+        cur.stages[0].gfaSqm = Math.round(project.massing.grossFloorAreaSqm);
+      }
+      if (typeof project.massing.netSaleableAreaSqm === 'number' && project.massing.netSaleableAreaSqm > 0) {
+        cur.stages[0].nsaSqm = Math.round(project.massing.netSaleableAreaSqm);
+      }
+      if (typeof project.massing.storeys === 'number' && project.massing.storeys >= 1) {
+        cur.storeys = Math.round(project.massing.storeys);
+      }
+      if (typeof project.massing.carBays === 'number' && project.massing.carBays >= 0) {
+        cur.stages[0].carBays = Math.round(project.massing.carBays);
+      }
+    }
+
+    if (!locks.environmentLocked && project.environment) {
+      if (project.environment.bushfireAttackLevel) {
+        cur.environment.bushfireAttackLevel = project.environment.bushfireAttackLevel;
+        const balMap: Record<string, number> = {
+          'BAL-LOW': 0,
+          'BAL-12.5': 45_000,
+          'BAL-19': 95_000,
+          'BAL-29': 165_000,
+          'BAL-40': 280_000,
+          'BAL-FZ': 450_000,
+        };
+        cur.environment.balAllowanceAud = balMap[project.environment.bushfireAttackLevel] ?? 0;
+      }
+      if (typeof project.environment.floodOverlay === 'boolean') {
+        cur.environment.floodOverlay = project.environment.floodOverlay;
+      }
+      if (typeof project.environment.acousticUpgradeRequired === 'boolean') {
+        cur.environment.acousticUpgradeRequired = project.environment.acousticUpgradeRequired;
+      }
+    }
+
+    set({
+      inputs: cur,
+      scenarios: state.scenarios.map((s) =>
+        s.id === state.activeScenarioId ? { ...s, inputs: deepClone(cur) } : s,
+      ),
+      derived: computeDerived(cur, state.sensitivityMode),
+      lastSyncedApp: sourceAppId ?? 'devaware-os',
+      revision: state.revision + 1,
+    });
+  },
+}));
