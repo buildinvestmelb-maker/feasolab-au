@@ -1,5 +1,14 @@
 import { runCashflowModel } from '../../engine/cashflowEngine';
 import {
+  buildSitePlanningIntelligence,
+  inferDefaultZoneCode,
+  inferOverlaysFromInputs,
+} from '../../engine/cadastrePlanning';
+import {
+  buildDefaultRbaMacroSnapshot,
+  runCreditMarketAnalysis,
+} from '../../engine/creditMarket';
+import {
   calculateHoldingCostClock,
   detectHiddenCostAlerts,
   generateDealRescueOptions,
@@ -7,6 +16,10 @@ import {
 import { generateMixArbitrageProposals } from '../../engine/mixOptimizer';
 import { runPalantirIntelligence } from '../../engine/palantirIntel';
 import { solveResidualLandValue } from '../../engine/solvers';
+import {
+  applySubmarketCompsToInputs,
+  evaluateSubmarketTelemetry,
+} from '../../engine/submarketIntel';
 import type {
   AustralianState,
   CashflowResult,
@@ -131,6 +144,47 @@ export async function executeDealDeskCommand(params: {
     const intel = runPalantirIntelligence(inputs, result, undefined, lenderAudit);
     headline = `IC Executive Brief — ${intel.conviction.stance} (${intel.conviction.overall}/100)`;
     bullets = intel.icMemoLines;
+  } else if (lower.includes('desk') || lower.includes('term sheet') || lower.includes('bbsy') || lower.includes('rba')) {
+    // 3B. Australian Credit Desk & Forward Curve Matcher
+    const macro = buildDefaultRbaMacroSnapshot();
+    const report = runCreditMarketAnalysis(inputs, macro, result);
+    const best = report.deskMatches[0];
+    if (best) {
+      proposedInputs = best.termSheetInputs;
+      scenarioName = best.desk.category;
+      headline = `Best AU Credit Match: ${best.desk.name} (${best.verdict.toUpperCase()})`;
+      bullets = [
+        `All-in rate ${best.allInRatePct.toFixed(2)}% (BBSY ${macro.bbsy90DayPct.toFixed(2)}% + ${best.desk.marginOverBbsyBps}bps + ${best.desk.lineFeePct}% line) | Max ${best.desk.maxLtcPct}% LTC / ${best.desk.maxLvrPct}% LVR.`,
+        `Peak Equity: ${fmtAud(result.peakEquityAud)} → ${fmtAud(best.projectedPeakEquityAud)} | Equity IRR: ${best.projectedEquityIrrPct !== null ? `${best.projectedEquityIrrPct.toFixed(1)}%` : 'N/A'}.`,
+        `Hawkish RBA (+100bps) finance carry: ${fmtAud(report.regimeImpacts[1]?.totalFinanceAud ?? result.costBreakdown.totalFinanceCostsAud)}.`,
+      ];
+    }
+  } else if (lower.includes('comp') || lower.includes('submarket') || lower.includes('absorption')) {
+    // 3C. Submarket Comps & Absorption Sync
+    const sub = evaluateSubmarketTelemetry(inputs, result);
+    proposedInputs = applySubmarketCompsToInputs(inputs, sub);
+    scenarioName = 'Market Comps Sync';
+    headline = `Submarket Comps (${sub.submarketLabel}) — ${sub.valuationRisk.toUpperCase()}`;
+    bullets = [
+      `Deal pricing spread vs comps median: ${sub.priceSpreadVsMedianPct >= 0 ? '+' : ''}${sub.priceSpreadVsMedianPct.toFixed(1)}% (Median $${sub.medianCompPricePerSqmAud.toLocaleString('en-AU')}/m² NSA).`,
+      `Required absorption ${sub.requiredAbsorptionUnitsPerMonth}/mo vs ${sub.benchmarkAbsorptionUnitsPerMonth}/mo velocity (${sub.competingPipelineUnits3km} competing units within 3 km).`,
+      `Settlement valuation haircut (-${sub.settlementHaircutStressPct}%) shifts Dev Margin to ${sub.haircutMarginPct.toFixed(1)}% (RLV ${fmtAud(sub.haircutRlvAud)}).`,
+    ];
+  } else if (lower.includes('overlay') || lower.includes('cadastre') || lower.includes('envelope') || lower.includes('zoning')) {
+    // 3D. Site Planning Envelope & Overlays Audit
+    const site = buildSitePlanningIntelligence(
+      inputs,
+      inferDefaultZoneCode(inputs),
+      inferOverlaysFromInputs(inputs),
+      null,
+      result,
+    );
+    headline = `Site Planning Envelope (${site.activeZone.code}) — ${site.envelopeStatus.toUpperCase()}`;
+    bullets = [
+      site.envelopeNote,
+      `Active overlays (${site.overlayImpacts.length}): direct cost ${fmtAud(site.totalOverlayCostAud)} + ${site.totalOverlayDelayMonths}m delay holding hit (${fmtAud(site.delayHoldingHitAud)}).`,
+      `Authority: ${site.snapshot.authority} | Tribunal: ${site.snapshot.tribunalName}.`,
+    ];
   } else if (lower.includes('basement') || lower.includes('mix') || lower.includes('cliff')) {
     // 4. Basement-Cliff & Product-Mix Arbitrage
     const plays = generateMixArbitrageProposals(inputs);

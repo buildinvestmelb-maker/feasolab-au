@@ -15,6 +15,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { CashflowTaxView } from './components/CashflowTaxView';
 import { DealDropView } from './components/DealDropView';
 import { DealHistoryDrawer } from './components/DealHistoryDrawer';
+import { EnterpriseIntelView } from './components/EnterpriseIntelView';
 import { IntelligenceDrawer } from './components/IntelligenceDrawer';
 import { LenderRiskView } from './components/LenderRiskView';
 import { ReverseSolveView } from './components/ReverseSolveView';
@@ -28,6 +29,10 @@ import {
   signOutUser,
   type FeasoUserSession,
 } from './data/cloudDealStore';
+import {
+  listUserPostMortems,
+  listUserSubmarketComps,
+} from './data/enterpriseIntelStore';
 import {
   AUSTRALIAN_STATE_LIST,
   validateDealNameInput,
@@ -52,6 +57,7 @@ const TABS: Array<{ id: WorkspaceTab; code: string; label: string }> = [
   { id: 'solve', code: '03', label: 'Reverse-Solve & Negotiate' },
   { id: 'lender', code: '04', label: 'Lender & Risk' },
   { id: 'scenarios', code: '05', label: 'Scenarios & AI Desk' },
+  { id: 'enterprise', code: '06', label: 'Enterprise Intel' },
 ];
 
 const ASSET_CLASSES: Array<{ id: AssetClass; label: string }> = [
@@ -71,7 +77,14 @@ function getUrlDealParam(): string | null {
 function getUrlTabParam(): WorkspaceTab {
   if (typeof window === 'undefined') return 'deal';
   const raw = new URLSearchParams(window.location.search).get('view');
-  if (raw === 'deal' || raw === 'cashflow' || raw === 'solve' || raw === 'lender' || raw === 'scenarios') {
+  if (
+    raw === 'deal' ||
+    raw === 'cashflow' ||
+    raw === 'solve' ||
+    raw === 'lender' ||
+    raw === 'scenarios' ||
+    raw === 'enterprise'
+  ) {
     return raw;
   }
   return 'deal';
@@ -140,6 +153,9 @@ export function App() {
   const redo = useFeasoStore((s) => s.redo);
   const setEmbeddedInOS = useFeasoStore((s) => s.setEmbeddedInOS);
   const applyEcosystemSync = useFeasoStore((s) => s.applyEcosystemSync);
+  const setUserComps = useFeasoStore((s) => s.setUserComps);
+  const setPostMortems = useFeasoStore((s) => s.setPostMortems);
+  const clearPrivateEnterpriseData = useFeasoStore((s) => s.clearPrivateEnterpriseData);
 
   const showNotice = useCallback((text: string, tone: 'ok' | 'warn' | 'danger' = 'ok') => {
     setNotice({ text, tone });
@@ -200,8 +216,14 @@ export function App() {
       setHistoryLoading(true);
       setHistoryError(null);
       try {
-        const list = await listUserDeals(activeSession);
+        const [list, pmList, compList] = await Promise.all([
+          listUserDeals(activeSession),
+          listUserPostMortems(activeSession),
+          listUserSubmarketComps(activeSession),
+        ]);
         setSavedDeals(list);
+        setPostMortems(pmList);
+        setUserComps(compList);
 
         const requestedId = getUrlDealParam();
         if (requestedId) {
@@ -228,7 +250,7 @@ export function App() {
         setHistoryLoading(false);
       }
     },
-    [loadSavedDeal, showNotice],
+    [loadSavedDeal, setPostMortems, setUserComps, showNotice],
   );
 
   useEffect(() => {
@@ -620,6 +642,7 @@ export function App() {
             className="btn btn-ghost btn-sm"
             onClick={() => {
               signOutUser();
+              clearPrivateEnterpriseData();
               setSession(null);
               setSavedDeals([]);
               setDealId('');
@@ -796,6 +819,18 @@ export function App() {
         {activeTab === 'solve' && <ReverseSolveView onNotice={showNotice} />}
         {activeTab === 'lender' && <LenderRiskView />}
         {activeTab === 'scenarios' && <ScenarioDeskView onNotice={showNotice} />}
+        {activeTab === 'enterprise' && (
+          <EnterpriseIntelView
+            session={session}
+            savedDeals={savedDeals}
+            onOpenDealRecord={(deal) => {
+              loadSavedDeal(deal);
+              updateBrowserUrl({ dealId: deal.id, tab: 'deal' }, true);
+            }}
+            onOpenCompanion={openCompanionApp}
+            onNotice={showNotice}
+          />
+        )}
       </main>
 
       <footer className="disclaimer-bar">

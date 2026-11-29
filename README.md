@@ -6,6 +6,12 @@
 
 ## Commercial Capabilities
 
+- **Enterprise Palantir Layer B Intelligence (`06 Enterprise Intel` — `src/components/EnterpriseIntelView.tsx`, `api/{site-intel,rba-curve,market-telemetry}.ts`)**
+  - **1. 8-State Cadastre, Planning & Overlay Intelligence Graph (`cadastrePlanning.ts`, `/api/site-intel`):** Queries official Australian Government GIS endpoints (`Spatial Services NSW`, `Vicmap WFS`, `QSpatial DCDB`, `Landgate SLIP`, `PlanSA`, `theLIST`, `ACTmapi`, `NT Cadastre`), evaluates zone FSR/height envelopes, and prices physical/statutory overlays (*Heritage*, *Flood LSIO*, *Bushfire BAL-29*, *Contamination EAO*, *Sewer Easement*, *Acoustic*) into exact dollar cost + state tribunal delay burn (`VCAT`, `NSW LEC`, `QLD P&E`, `WA SAT`, `SA ERDC`, `TASCAT`, `ACAT`, `NTCAT`).
+  - **2. Submarket Comps, Valuation Ceiling Risk & Absorption Velocity (`submarketIntel.ts`, `/api/market-telemetry`):** Live ABS Building Approvals SDMX telemetry + Comparable Sales ledger (P25/Median/P75), bank settlement valuation haircut stress test, competing `3 km` pipeline absorption audit, and private account-scoped comparable storage.
+  - **3. Live RBA / BBSY Forward Curve & 8-Desk AU Credit Matcher (`creditMarket.ts`, `/api/rba-curve`):** Fetches official RBA `F1.1` Cash Rate & 90-day BBSY, simulates 36-month floating carry across Base / `+100bps Hawkish` / `-75bps Dovish` regimes, and scores **8 Australian institutional credit desks** (*Big 4 Resi*, *Big 4 Commercial*, *Tier-2 Bank*, *Private Credit Stretch*, *Fast-Track Low Pre-Sale*, *Senior + Mezzanine 80% LTC*, *BTR Construction-to-Perm*, *Land Bridge*) with 1-click term-sheet application.
+  - **4. Multi-Deal Portfolio Capital Allocation Optimizer (`portfolioAllocator.ts`):** Combinatorial optimizer across saved private deals under a shared House Equity Pool, single-state concentration cap, and optional staggered launch capital recycling — outputting monthly aggregate equity headroom S-curves and optimal `FUND / STAGGER / PASS` slates.
+  - **5. Closed-Loop Post-Mortem Calibration (`postMortemEngine.ts`, `enterpriseIntelStore.ts`, `002_feasolab_v2_enterprise.sql`):** Private actuals-vs-feaso completed project vault (Supabase RLS `auth.uid() = user_id` + salted IndexedDB) computing empirical firm overrun/slippage/sales variance and injecting firm-calibrated contingency + Monte Carlo volatility bands in 1 click.
 - **Palantir-Grade Decision Intelligence & AI Command Rail (`src/engine/palantirIntel.ts`, `src/components/IntelligenceDrawer.tsx`, `⌘K`)**
   - **Institutional Conviction Index (`0–100`, `AAA`–`CCC`):** Live 5-dimension deterministic deal grading (`COMMIT` / `RESTRUCTURE` / `PASS / RE-BID`) pinned in the top bar and KPI strip.
   - **Compound Multi-Lever Optimal Blueprint:** Chains physical Basement-Cliff Mix + Margin Scheme + 12-Month Put & Call + RLV Re-Bid + Credit Mandate Alignment in sequence with 1-click Execute or Clone to Arena.
@@ -45,7 +51,7 @@ Configure these Environment Variables in your Vercel project settings (see `.env
 
 | Variable Name | Scope | Required? | Purpose |
 | :--- | :--- | :--- | :--- |
-| `VITE_SUPABASE_URL` | Client + Server | Optional (Recommended for multi-device cloud sync) | Supabase project HTTPS URL (`https://<ref>.supabase.co`). Run `supabase/migrations/001_feasolab_deals.sql` once in Supabase SQL Editor. |
+| `VITE_SUPABASE_URL` | Client + Server | Optional (Recommended for multi-device cloud sync) | Supabase project HTTPS URL (`https://<ref>.supabase.co`). Run `supabase/migrations/001_feasolab_deals.sql` and `002_feasolab_v2_enterprise.sql` in Supabase SQL Editor. |
 | `VITE_SUPABASE_ANON_KEY` | Client + Server | Optional (Recommended with `VITE_SUPABASE_URL`) | Supabase public anon key (safe with Postgres RLS enabled). |
 | `OPENAI_API_KEY` | Server Only (`/api/ai-deal-desk`, `/api/ai-extract`) | Optional | Enables OpenAI structured document extraction and Deal Desk synthesis. |
 | `ANTHROPIC_API_KEY` | Server Only (`/api/ai-deal-desk`, `/api/ai-extract`) | Optional | Alternative server-side Anthropic Claude provider. |

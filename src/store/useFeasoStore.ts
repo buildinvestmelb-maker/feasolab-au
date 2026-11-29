@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { SiteProject } from '../bridge/types';
 import {
+  buildDefaultRbaMacroSnapshot,
   buildSensitivityMatrix,
   calculateHoldingCostClock,
   computeBreakEvenThresholds,
@@ -9,6 +10,8 @@ import {
   detectHiddenCostAlerts,
   generateDealRescueOptions,
   generateMixArbitrageProposals,
+  inferDefaultZoneCode,
+  inferOverlaysFromInputs,
   LENDER_MANDATE_PRESETS,
   MAX_SCENARIOS,
   runCashflowModel,
@@ -16,7 +19,12 @@ import {
   runPalantirIntelligence,
   runQsRealityAudit,
   runReverseSolveSuite,
+  type ComparableProject,
   type PalantirIntelligenceReport,
+  type PlanningOverlayId,
+  type PostMortemRecord,
+  type RbaMacroSnapshot,
+  type SiteCadastreSnapshot,
 } from '../engine';
 import type {
   BreakEvenThresholds,
@@ -37,7 +45,8 @@ import type {
   VendorIndifferenceResult,
 } from '../engine/types';
 
-export type WorkspaceTab = 'deal' | 'cashflow' | 'solve' | 'lender' | 'scenarios';
+export type WorkspaceTab = 'deal' | 'cashflow' | 'solve' | 'lender' | 'scenarios' | 'enterprise';
+export type EnterpriseSubTab = 'site' | 'market' | 'credit' | 'portfolio' | 'postmortem';
 export type InputDensity = 'quick' | 'pro';
 export type ThemeMode = 'dark' | 'light';
 
@@ -114,6 +123,7 @@ export interface FeasoStoreState {
   dealId: string;
   revision: number;
   activeTab: WorkspaceTab;
+  enterpriseSubTab: EnterpriseSubTab;
   density: InputDensity;
   theme: ThemeMode;
   sensitivityMode: 'cost-vs-revenue' | 'rate-vs-delay';
@@ -129,7 +139,22 @@ export interface FeasoStoreState {
   embeddedInOS: boolean;
   lastSyncedApp: string | null;
 
+  // Enterprise Palantir v2 Layer B state
+  rbaMacro: RbaMacroSnapshot;
+  liveAbsTelemetry: {
+    state: string;
+    absAnnualApprovalsTrendPct: number;
+    competingPipelineUnits3km: number;
+    provenance: 'live-abs+curated' | 'calibrated-au-baseline';
+  } | null;
+  userComps: ComparableProject[];
+  postMortems: PostMortemRecord[];
+  liveSiteSnapshot: SiteCadastreSnapshot | null;
+  activeZoneCode: string;
+  activeOverlays: PlanningOverlayId[];
+
   setTab: (tab: WorkspaceTab) => void;
+  setEnterpriseSubTab: (sub: EnterpriseSubTab) => void;
   setDensity: (density: InputDensity) => void;
   toggleTheme: () => void;
   setSensitivityMode: (mode: 'cost-vs-revenue' | 'rate-vs-delay') => void;
@@ -155,6 +180,23 @@ export interface FeasoStoreState {
   setMonteCarloResult: (result: MonteCarloResult | null) => void;
   setMonteCarloRunning: (running: boolean) => void;
 
+  // Enterprise Layer B setters
+  setRbaMacro: (macro: RbaMacroSnapshot) => void;
+  setLiveAbsTelemetry: (
+    data: {
+      state: string;
+      absAnnualApprovalsTrendPct: number;
+      competingPipelineUnits3km: number;
+      provenance: 'live-abs+curated' | 'calibrated-au-baseline';
+    } | null,
+  ) => void;
+  setUserComps: (comps: ComparableProject[]) => void;
+  setPostMortems: (records: PostMortemRecord[]) => void;
+  setLiveSiteSnapshot: (snap: SiteCadastreSnapshot | null) => void;
+  setActiveZoneCode: (code: string) => void;
+  toggleOverlay: (id: PlanningOverlayId) => void;
+  clearPrivateEnterpriseData: () => void;
+
   // Ecosystem bridge
   setEmbeddedInOS: (embedded: boolean) => void;
   applyEcosystemSync: (project: SiteProject, sourceAppId?: string) => void;
@@ -168,6 +210,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
   dealId: '',
   revision: 1,
   activeTab: 'deal',
+  enterpriseSubTab: 'site',
   density: 'quick',
   theme: 'dark',
   sensitivityMode: 'cost-vs-revenue',
@@ -183,7 +226,16 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
   embeddedInOS: false,
   lastSyncedApp: null,
 
+  rbaMacro: buildDefaultRbaMacroSnapshot(),
+  liveAbsTelemetry: null,
+  userComps: [],
+  postMortems: [],
+  liveSiteSnapshot: null,
+  activeZoneCode: inferDefaultZoneCode(initialInputs),
+  activeOverlays: inferOverlaysFromInputs(initialInputs),
+
   setTab: (tab) => set({ activeTab: tab }),
+  setEnterpriseSubTab: (enterpriseSubTab) => set({ enterpriseSubTab }),
   setDensity: (density) => set({ density }),
   toggleTheme: () =>
     set((state) => {
@@ -262,6 +314,9 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
       inputs: fresh,
       derived: computeDerived(fresh, state.sensitivityMode, state.vendorAnchor),
       monteCarlo: null,
+      liveSiteSnapshot: null,
+      activeZoneCode: inferDefaultZoneCode(fresh),
+      activeOverlays: inferOverlaysFromInputs(fresh),
       past: [],
       future: [],
     }));
@@ -282,6 +337,9 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
       inputs: deepClone(activeScen.inputs),
       derived: computeDerived(activeScen.inputs, state.sensitivityMode, state.vendorAnchor),
       monteCarlo: null,
+      liveSiteSnapshot: null,
+      activeZoneCode: inferDefaultZoneCode(activeScen.inputs),
+      activeOverlays: inferOverlaysFromInputs(activeScen.inputs),
       past: [],
       future: [],
     }));
@@ -468,4 +526,23 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
       revision: state.revision + 1,
     });
   },
+
+  setRbaMacro: (rbaMacro) => set({ rbaMacro }),
+  setLiveAbsTelemetry: (liveAbsTelemetry) => set({ liveAbsTelemetry }),
+  setUserComps: (userComps) => set({ userComps }),
+  setPostMortems: (postMortems) => set({ postMortems }),
+  setLiveSiteSnapshot: (liveSiteSnapshot) => set({ liveSiteSnapshot }),
+  setActiveZoneCode: (activeZoneCode) => set({ activeZoneCode }),
+  toggleOverlay: (id) =>
+    set((state) => ({
+      activeOverlays: state.activeOverlays.includes(id)
+        ? state.activeOverlays.filter((o) => o !== id)
+        : [...state.activeOverlays, id],
+    })),
+  clearPrivateEnterpriseData: () =>
+    set({
+      userComps: [],
+      postMortems: [],
+      liveSiteSnapshot: null,
+    }),
 }));

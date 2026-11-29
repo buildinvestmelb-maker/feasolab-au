@@ -29,8 +29,10 @@ type RailTab = 'intel' | 'command' | 'ic';
 const INTEL_COMMANDS = [
   'Build compound optimal blueprint',
   'Stress test +10% build cost, -5% sales, +150bps rate',
+  'Match best AU credit desk & term sheet',
+  'Sync submarket comps & absorption velocity',
+  'Audit site overlays & planning envelope',
   'Solve max land bid for 22% IRR with 12-month deferred settlement',
-  'Eliminate basement cliff via product mix',
   'Generate IC memo brief',
 ];
 
@@ -41,6 +43,7 @@ export function IntelligenceDrawer({ open, onClose, onNotice }: IntelligenceDraw
   const replaceInputs = useFeasoStore((s) => s.replaceInputs);
   const cloneScenario = useFeasoStore((s) => s.cloneScenario);
   const setTab = useFeasoStore((s) => s.setTab);
+  const setEnterpriseSubTab = useFeasoStore((s) => s.setEnterpriseSubTab);
 
   const [railTab, setRailTab] = useState<RailTab>('intel');
   const [prompt, setPrompt] = useState('');
@@ -140,6 +143,34 @@ export function IntelligenceDrawer({ open, onClose, onNotice }: IntelligenceDraw
           >
             IC Brief
           </button>
+        </div>
+
+        {/* Layer B Enterprise Quick Jump */}
+        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span className="mono subtle" style={{ fontSize: 10 }}>LAYER B:</span>
+          {(
+            [
+              ['site', 'Site GIS'],
+              ['market', 'Comps'],
+              ['credit', 'RBA & Desks'],
+              ['portfolio', 'Portfolio'],
+              ['postmortem', 'Actuals'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className="chip"
+              style={{ padding: '2px 7px', minHeight: 24, fontSize: 11 }}
+              onClick={() => {
+                setEnterpriseSubTab(id);
+                setTab('enterprise');
+                onClose();
+              }}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
         {/* TAB 1: KILL-CHAIN, CONVICTION, ATTRIBUTION & COMPOUND BLUEPRINT */}
