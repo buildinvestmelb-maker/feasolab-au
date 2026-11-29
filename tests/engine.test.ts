@@ -8,15 +8,18 @@ import {
   calculateStampDuty,
   calculateVicWindfallGainsTax,
   computeBreakEvenThresholds,
+  computeVendorIndifferenceCurve,
   createBtrTowerPreset,
   createQldSubdivisionPreset,
   createVicApartmentsPreset,
   createWaCommercialPreset,
   detectHiddenCostAlerts,
   generateDealRescueOptions,
+  generateMixArbitrageProposals,
   runCashflowModel,
   runLenderCreditAudit,
   runMonteCarloSimulation,
+  runQsRealityAudit,
   runReverseSolveSuite,
   solveResidualLandValue,
 } from '../src/engine';
@@ -135,6 +138,13 @@ describe('Feaso Lab. DA — Deterministic Australian Financial Engine', () => {
     expect(putCall!.deltaMarginPct).toBeGreaterThan(0);
     expect(putCall!.deltaEquityIrrPct).not.toBeNull();
     expect(putCall!.deltaEquityIrrPct!).toBeGreaterThan(0);
+
+    // 2-Stage Capital Recycling with positive profit must yield a positive economic Equity IRR (no phantom negative root)
+    const twoStage = rescues.find((r) => r.id === 'rescue-2stage');
+    expect(twoStage).toBeDefined();
+    expect(twoStage!.newMarginPct).toBeGreaterThan(0);
+    expect(twoStage!.newEquityIrrPct).not.toBeNull();
+    expect(twoStage!.newEquityIrrPct!).toBeGreaterThan(0);
   });
 
   it('runs 5x5 sensitivity, break-even walk-away limits, and 2-stage subdivision Monte Carlo cleanly', () => {
@@ -190,5 +200,51 @@ describe('Feaso Lab. DA — Deterministic Australian Financial Engine', () => {
     const marginCellVal = execSheet!.getCell('B10').value as { formula?: string };
     expect(grvCellVal.formula).toContain('SUM(');
     expect(marginCellVal.formula).toContain('IF(');
+  });
+
+  it('computes Vendor Indifference Curve showing higher equivalent land prices for deferred Put & Call and Land JV at identical IRR', () => {
+    const base = createVicApartmentsPreset();
+    const curve = computeVendorIndifferenceCurve(base, 'irr');
+    expect(curve.offers).toHaveLength(5);
+
+    const cashM2 = curve.offers.find((o) => o.id === 'offer-cash-m2')!;
+    const pcM12 = curve.offers.find((o) => o.id === 'offer-pc-m12')!;
+    const pcM18 = curve.offers.find((o) => o.id === 'offer-pc-m18')!;
+    const landJv = curve.offers.find((o) => o.id === 'offer-land-jv')!;
+
+    expect(pcM12.indifferenceLandPriceAud).toBeGreaterThan(cashM2.indifferenceLandPriceAud);
+    expect(pcM18.indifferenceLandPriceAud).toBeGreaterThan(pcM12.indifferenceLandPriceAud);
+    expect(landJv.indifferenceLandPriceAud).toBeGreaterThan(cashM2.indifferenceLandPriceAud);
+    expect(curve.maxStructureUpliftAud).toBeGreaterThan(200_000);
+  });
+
+  it('solves Product-Mix & Basement-Cliff Arbitrage eliminating Basement Level 2 and lifting RLV', () => {
+    const base = createVicApartmentsPreset();
+    const proposals = generateMixArbitrageProposals(base);
+    expect(proposals.length).toBeGreaterThanOrEqual(2);
+
+    const cliffPlay = proposals.find((p) => p.id === 'mix-basement-cliff');
+    expect(cliffPlay).toBeDefined();
+    expect(cliffPlay!.basementLevelsBefore).toBe(2);
+    expect(cliffPlay!.basementLevelsAfter).toBe(1);
+    expect(cliffPlay!.deltaRlvAud).toBeGreaterThan(500_000);
+  });
+
+  it('flags unrealistic underpriced Australian build rates and basement bays in QS Cost-Reality Guardrails', () => {
+    const base = createVicApartmentsPreset();
+    const baseAudit = runQsRealityAudit(base, runCashflowModel(base));
+    expect(baseAudit.overallStatus).toBe('aligned');
+
+    // Underprice VIC 6-storey apartment build rate dramatically ($2,800/m² vs ~$3,950+ floor)
+    const fantasy = {
+      ...base,
+      contingencyPct: 2.0,
+      stages: [{ ...base.stages[0], constructionRatePerSqmAud: 2800, carBayCostAud: 25000 }],
+    };
+    const fantasyAudit = runQsRealityAudit(fantasy, runCashflowModel(fantasy));
+    expect(fantasyAudit.overallStatus).toBe('unrealistic');
+    expect(fantasyAudit.checks.find((c) => c.id === 'qs-build-rate')?.status).toBe('breach');
+    expect(fantasyAudit.checks.find((c) => c.id === 'qs-basement-bay')?.status).toBe('breach');
+    expect(fantasyAudit.checks.find((c) => c.id === 'qs-contingency')?.status).toBe('breach');
   });
 });

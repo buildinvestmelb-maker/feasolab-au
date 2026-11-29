@@ -4,13 +4,16 @@ import {
   buildSensitivityMatrix,
   calculateHoldingCostClock,
   computeBreakEvenThresholds,
+  computeVendorIndifferenceCurve,
   createVicApartmentsPreset,
   detectHiddenCostAlerts,
   generateDealRescueOptions,
+  generateMixArbitrageProposals,
   LENDER_MANDATE_PRESETS,
   MAX_SCENARIOS,
   runCashflowModel,
   runLenderCreditAudit,
+  runQsRealityAudit,
   runReverseSolveSuite,
 } from '../engine';
 import type {
@@ -23,10 +26,13 @@ import type {
   HoldingCostClock,
   LenderAuditResult,
   LenderProfileId,
+  MixArbitrageProposal,
   MonteCarloResult,
+  QsRealityAudit,
   ReverseSolveSuite,
   SavedDealRecord,
   SensitivityMatrixResult,
+  VendorIndifferenceResult,
 } from '../engine/types';
 
 export type WorkspaceTab = 'deal' | 'cashflow' | 'solve' | 'lender' | 'scenarios';
@@ -37,9 +43,12 @@ interface DerivedModel {
   cashflow: CashflowResult;
   reverseSolve: ReverseSolveSuite;
   lenderAudit: LenderAuditResult;
+  qsAudit: QsRealityAudit;
   holdingClock: HoldingCostClock;
   hiddenAlerts: HiddenCostAlert[];
   rescueOptions: DealRescueOption[];
+  vendorCurve: VendorIndifferenceResult;
+  mixProposals: MixArbitrageProposal[];
   sensitivity: SensitivityMatrixResult;
   breakEven: BreakEvenThresholds;
 }
@@ -51,22 +60,29 @@ function deepClone<T>(obj: T): T {
 function computeDerived(
   inputs: FeasibilityInputs,
   sensMode: 'cost-vs-revenue' | 'rate-vs-delay',
+  vendorAnchor: 'irr' | 'margin',
 ): DerivedModel {
   const cashflow = runCashflowModel(inputs);
   const reverseSolve = runReverseSolveSuite(inputs);
   const lenderAudit = runLenderCreditAudit(inputs, cashflow);
+  const qsAudit = runQsRealityAudit(inputs, cashflow);
   const holdingClock = calculateHoldingCostClock(inputs, cashflow);
   const hiddenAlerts = detectHiddenCostAlerts(inputs, cashflow, holdingClock);
   const rescueOptions = generateDealRescueOptions(inputs, cashflow);
+  const vendorCurve = computeVendorIndifferenceCurve(inputs, vendorAnchor);
+  const mixProposals = generateMixArbitrageProposals(inputs);
   const sensitivity = buildSensitivityMatrix(inputs, sensMode);
   const breakEven = computeBreakEvenThresholds(inputs);
   return {
     cashflow,
     reverseSolve,
     lenderAudit,
+    qsAudit,
     holdingClock,
     hiddenAlerts,
     rescueOptions,
+    vendorCurve,
+    mixProposals,
     sensitivity,
     breakEven,
   };
@@ -89,6 +105,7 @@ export interface FeasoStoreState {
   density: InputDensity;
   theme: ThemeMode;
   sensitivityMode: 'cost-vs-revenue' | 'rate-vs-delay';
+  vendorAnchor: 'irr' | 'margin';
   scenarios: DealScenario[];
   activeScenarioId: string;
   inputs: FeasibilityInputs;
@@ -104,6 +121,7 @@ export interface FeasoStoreState {
   setDensity: (density: InputDensity) => void;
   toggleTheme: () => void;
   setSensitivityMode: (mode: 'cost-vs-revenue' | 'rate-vs-delay') => void;
+  setVendorAnchor: (anchor: 'irr' | 'margin') => void;
   updateInputs: (updater: (draft: FeasibilityInputs) => FeasibilityInputs, recordUndo?: boolean) => void;
   replaceInputs: (next: FeasibilityInputs, recordUndo?: boolean) => void;
   selectLenderProfile: (profileId: LenderProfileId) => void;
@@ -132,7 +150,7 @@ export interface FeasoStoreState {
 
 const initialInputs = createVicApartmentsPreset();
 const initialScenario = createInitialScenario(initialInputs);
-const initialDerived = computeDerived(initialInputs, 'cost-vs-revenue');
+const initialDerived = computeDerived(initialInputs, 'cost-vs-revenue', 'irr');
 
 export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
   dealId: '',
@@ -141,6 +159,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
   density: 'quick',
   theme: 'dark',
   sensitivityMode: 'cost-vs-revenue',
+  vendorAnchor: 'irr',
   scenarios: [initialScenario],
   activeScenarioId: initialScenario.id,
   inputs: initialInputs,
@@ -172,6 +191,15 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
       },
     })),
 
+  setVendorAnchor: (anchor) =>
+    set((state) => ({
+      vendorAnchor: anchor,
+      derived: {
+        ...state.derived,
+        vendorCurve: computeVendorIndifferenceCurve(state.inputs, anchor),
+      },
+    })),
+
   updateInputs: (updater, recordUndo = true) =>
     set((state) => {
       const prev = deepClone(state.inputs);
@@ -182,7 +210,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
       return {
         inputs: next,
         scenarios: nextScenarios,
-        derived: computeDerived(next, state.sensitivityMode),
+        derived: computeDerived(next, state.sensitivityMode, state.vendorAnchor),
         revision: state.revision + 1,
         past: recordUndo ? [...state.past.slice(-24), prev] : state.past,
         future: recordUndo ? [] : state.future,
@@ -198,7 +226,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
       return {
         inputs: cloned,
         scenarios: nextScenarios,
-        derived: computeDerived(cloned, state.sensitivityMode),
+        derived: computeDerived(cloned, state.sensitivityMode, state.vendorAnchor),
         revision: state.revision + 1,
         past: recordUndo ? [...state.past.slice(-24), deepClone(state.inputs)] : state.past,
         future: recordUndo ? [] : state.future,
@@ -220,7 +248,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
       scenarios: [baseScen],
       activeScenarioId: baseScen.id,
       inputs: fresh,
-      derived: computeDerived(fresh, state.sensitivityMode),
+      derived: computeDerived(fresh, state.sensitivityMode, state.vendorAnchor),
       monteCarlo: null,
       past: [],
       future: [],
@@ -240,7 +268,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
       scenarios,
       activeScenarioId: activeScen.id,
       inputs: deepClone(activeScen.inputs),
-      derived: computeDerived(activeScen.inputs, state.sensitivityMode),
+      derived: computeDerived(activeScen.inputs, state.sensitivityMode, state.vendorAnchor),
       monteCarlo: null,
       past: [],
       future: [],
@@ -257,7 +285,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
       return {
         activeScenarioId: target.id,
         inputs: cloned,
-        derived: computeDerived(cloned, state.sensitivityMode),
+        derived: computeDerived(cloned, state.sensitivityMode, state.vendorAnchor),
         monteCarlo: null,
       };
     }),
@@ -278,7 +306,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
       scenarios: [...state.scenarios, created],
       activeScenarioId: id,
       inputs: deepClone(source),
-      derived: computeDerived(source, state.sensitivityMode),
+      derived: computeDerived(source, state.sensitivityMode, state.vendorAnchor),
       revision: state.revision + 1,
       monteCarlo: null,
     });
@@ -303,7 +331,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
         scenarios: remaining,
         activeScenarioId: nextActive.id,
         inputs: deepClone(nextActive.inputs),
-        derived: computeDerived(nextActive.inputs, state.sensitivityMode),
+        derived: computeDerived(nextActive.inputs, state.sensitivityMode, state.vendorAnchor),
         revision: state.revision + 1,
       };
     }),
@@ -318,7 +346,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
       return {
         inputs: deepClone(previous),
         scenarios: nextScenarios,
-        derived: computeDerived(previous, state.sensitivityMode),
+        derived: computeDerived(previous, state.sensitivityMode, state.vendorAnchor),
         past: state.past.slice(0, -1),
         future: [deepClone(state.inputs), ...state.future.slice(0, 24)],
         revision: state.revision + 1,
@@ -335,7 +363,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
       return {
         inputs: deepClone(next),
         scenarios: nextScenarios,
-        derived: computeDerived(next, state.sensitivityMode),
+        derived: computeDerived(next, state.sensitivityMode, state.vendorAnchor),
         past: [...state.past.slice(-24), deepClone(state.inputs)],
         future: state.future.slice(1),
         revision: state.revision + 1,
@@ -423,7 +451,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
       scenarios: state.scenarios.map((s) =>
         s.id === state.activeScenarioId ? { ...s, inputs: deepClone(cur) } : s,
       ),
-      derived: computeDerived(cur, state.sensitivityMode),
+      derived: computeDerived(cur, state.sensitivityMode, state.vendorAnchor),
       lastSyncedApp: sourceAppId ?? 'devaware-os',
       revision: state.revision + 1,
     });

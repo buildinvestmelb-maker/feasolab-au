@@ -74,28 +74,31 @@ export function calculateAnnualisedIrr(monthlyCashflows: number[]): number | nul
     return total;
   };
 
-  const grid = [
-    -0.5, -0.3, -0.2, -0.1, -0.05, -0.02, -0.01, 0, 0.005, 0.01, 0.015, 0.02,
-    0.03, 0.05, 0.08, 0.12, 0.2, 0.35, 0.6, 1.0,
-  ];
+  const totalNet = trimmed.reduce((acc, v) => acc + v, 0);
+  const posGrid = [0, 0.0025, 0.005, 0.01, 0.015, 0.02, 0.03, 0.05, 0.08, 0.12, 0.2, 0.35, 0.6, 1.0];
+  const negGrid = [0, -0.005, -0.01, -0.02, -0.05, -0.1, -0.2, -0.3, -0.5];
+  const searchOrder = totalNet >= 0 ? [posGrid, negGrid] : [negGrid, posGrid];
 
   let lo: number | null = null;
   let hi: number | null = null;
   let npvLo = 0;
 
-  for (let i = 0; i < grid.length - 1; i++) {
-    const a = grid[i];
-    const b = grid[i + 1];
-    const fa = npv(a);
-    const fb = npv(b);
-    if (!Number.isFinite(fa) || !Number.isFinite(fb)) continue;
-    if (Math.abs(fa) < 1e-6) return (Math.pow(1 + a, 12) - 1) * 100;
-    if (fa * fb <= 0) {
-      lo = a;
-      hi = b;
-      npvLo = fa;
-      break;
+  for (const grid of searchOrder) {
+    for (let i = 0; i < grid.length - 1; i++) {
+      const a = Math.min(grid[i], grid[i + 1]);
+      const b = Math.max(grid[i], grid[i + 1]);
+      const fa = npv(a);
+      const fb = npv(b);
+      if (!Number.isFinite(fa) || !Number.isFinite(fb)) continue;
+      if (Math.abs(fa) < 1e-6) return (Math.pow(1 + a, 12) - 1) * 100;
+      if (fa * fb <= 0) {
+        lo = a;
+        hi = b;
+        npvLo = fa;
+        break;
+      }
     }
+    if (lo !== null) break;
   }
 
   if (lo === null || hi === null) return null;

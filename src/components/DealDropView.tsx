@@ -1,7 +1,9 @@
 import { useRef, useState, type DragEvent } from 'react';
 import {
+  AlertTriangle,
   Check,
   FileSpreadsheet,
+  Layers,
   Lock,
   Plus,
   Trash2,
@@ -9,8 +11,17 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { DEAL_PRESETS, MAX_HORIZON_MONTHS } from '../engine';
-import type { ExtractedFieldProposal } from '../engine/types';
+import {
+  applyUnitMixToInputs,
+  buildDefaultUnitMix,
+  DEAL_PRESETS,
+  MAX_HORIZON_MONTHS,
+} from '../engine';
+import type {
+  ExtractedFieldProposal,
+  ExtractedRiskFlag,
+  UnitMixItem,
+} from '../engine/types';
 import {
   applyAcceptedProposals,
   parseDealDocument,
@@ -33,15 +44,26 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
   const updateInputs = useFeasoStore((s) => s.updateInputs);
   const replaceInputs = useFeasoStore((s) => s.replaceInputs);
   const loadPreset = useFeasoStore((s) => s.loadPreset);
+  const setTab = useFeasoStore((s) => s.setTab);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [ingesting, setIngesting] = useState(false);
   const [ingestError, setIngestError] = useState<string | null>(null);
   const [proposals, setProposals] = useState<ExtractedFieldProposal[]>([]);
-  const [parsedMeta, setParsedMeta] = useState<{ fileName: string; fileType: string; count: number } | null>(null);
+  const [riskFlags, setRiskFlags] = useState<ExtractedRiskFlag[]>([]);
+  const [parsedMeta, setParsedMeta] = useState<{
+    fileName: string;
+    fileType: string;
+    provider: string;
+    count: number;
+  } | null>(null);
+  const [showMixEditor, setShowMixEditor] = useState(false);
 
   const stage0 = inputs.stages[0];
+  const qsAudit = derived.qsAudit;
+  const activeMix: UnitMixItem[] =
+    inputs.unitMix && inputs.unitMix.length > 0 ? inputs.unitMix : buildDefaultUnitMix(inputs);
 
   const getCitation = (fieldKey: string) =>
     inputs.provenance.find((p) => p.fieldKey === fieldKey)?.citation;
@@ -55,8 +77,10 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
       setParsedMeta({
         fileName: res.fileName,
         fileType: res.fileType,
+        provider: res.provider,
         count: res.pagesOrSheets,
       });
+      setRiskFlags(res.riskFlags);
       if (res.proposals.length === 0) {
         setProposals([]);
         setIngestError(
@@ -64,10 +88,14 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
         );
       } else {
         setProposals(res.proposals);
-        onNotice(`Extracted ${res.proposals.length} cited assumptions from ${res.fileName}. Review before applying.`, 'ok');
+        onNotice(
+          `Extracted ${res.proposals.length} cited assumptions (${res.provider}) from ${res.fileName}.`,
+          'ok',
+        );
       }
     } catch (err) {
       setProposals([]);
+      setRiskFlags([]);
       setParsedMeta(null);
       setIngestError(
         err instanceof Error
@@ -99,10 +127,18 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
     onNotice(`Applied ${acceptedCount} cited assumptions to active scenario.`, 'ok');
   };
 
+  const updateMixRow = (idx: number, patch: Partial<UnitMixItem>) => {
+    const nextMix = activeMix.map((item, i) => (i === idx ? { ...item, ...patch } : item));
+    replaceInputs(applyUnitMixToInputs(inputs, nextMix));
+  };
+
   const addStage = () => {
     if (inputs.stages.length >= 6 || !stage0) return;
     const prev = inputs.stages[inputs.stages.length - 1];
-    const nextStart = Math.min(MAX_HORIZON_MONTHS - 6, prev.startMonth + Math.max(4, Math.round(prev.constructionMonths * 0.6)));
+    const nextStart = Math.min(
+      MAX_HORIZON_MONTHS - 6,
+      prev.startMonth + Math.max(4, Math.round(prev.constructionMonths * 0.6)),
+    );
     updateInputs((d) => ({
       ...d,
       stages: [
@@ -164,48 +200,28 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
                 ? `OS BRIDGE LIVE${lastSyncedApp ? ` · ${lastSyncedApp}` : ''}`
                 : 'STANDALONE · OS BRIDGE READY'}
             </span>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => onOpenCompanion('cutsheet-au')}
-              title="Open Map Lab. DA (cutsheet-au)"
-            >
+            <button type="button" className="btn btn-sm" onClick={() => onOpenCompanion('cutsheet-au')}>
               Map Lab
             </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => onOpenCompanion('homelab-au')}
-              title="Open HomeLab. DA (homelab-au)"
-            >
+            <button type="button" className="btn btn-sm" onClick={() => onOpenCompanion('homelab-au')}>
               HomeLab
             </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => onOpenCompanion('formgen-au')}
-              title="Open FormGen AU"
-            >
+            <button type="button" className="btn btn-sm" onClick={() => onOpenCompanion('formgen-au')}>
               FormGen
             </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => onOpenCompanion('enviro-sim-au')}
-              title="Open EnviroSim AU"
-            >
+            <button type="button" className="btn btn-sm" onClick={() => onOpenCompanion('enviro-sim-au')}>
               EnviroSim
             </button>
           </div>
         </div>
       </div>
 
-      {/* Zero-Entry Document Ingestion */}
+      {/* Zero-Entry Document Ingestion with Verbatim Page Proofs & Contract Risk Flags */}
       <section className="panel" aria-labelledby="h-dropzone">
         <div className="panel-head">
           <h2 className="panel-title" id="h-dropzone">
             <span className="panel-code">01-A</span>
-            Zero-Entry Document Drop
+            Zero-Entry Document Drop (AI Schema + Verbatim Page Proofs)
           </h2>
           <span className="mono subtle" style={{ fontSize: 11 }}>
             PDF · XLSX · XLS · CSV · DOCX · JSON (max 25 MB)
@@ -238,7 +254,7 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
                 Drop IM, Contract of Sale, QS Cost Plan, or Sales Schedule
               </div>
               <div className="muted" style={{ fontSize: 12 }}>
-                Extracts land price, yield, GFA/NSA, build rates, and terms with page/cell citations before applying.
+                Extracts assumptions, GST Margin Scheme / Put &amp; Call clauses, and DD red flags with verbatim page proofs before applying.
               </div>
             </div>
           </div>
@@ -252,7 +268,7 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
             }}
           >
             <FileSpreadsheet size={14} />
-            {ingesting ? 'Parsing…' : 'Select File'}
+            {ingesting ? 'Extracting…' : 'Select File'}
           </button>
           <input
             ref={fileInputRef}
@@ -267,13 +283,25 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
         {ingestError && (
           <div className="banner banner-danger" role="alert">
             <span>{ingestError}</span>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => setIngestError(null)}
-            >
+            <button type="button" className="btn btn-sm" onClick={() => setIngestError(null)}>
               Dismiss
             </button>
+          </div>
+        )}
+
+        {riskFlags.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {riskFlags.map((rf) => (
+              <div
+                key={rf.id}
+                className={`banner ${rf.severity === 'breach' ? 'banner-danger' : rf.severity === 'warn' ? 'banner-warn' : ''}`}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <AlertTriangle size={14} />
+                  <strong>{rf.title}</strong> ({rf.citation}): <span className="muted">"{rf.snippet}"</span>
+                </span>
+              </div>
+            ))}
           </div>
         )}
 
@@ -281,8 +309,7 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div className="banner banner-ok">
               <span>
-                <strong>{parsedMeta.fileName}</strong> ({parsedMeta.fileType} · {parsedMeta.count}{' '}
-                parsed segments) — review extracted assumptions:
+                <strong>{parsedMeta.fileName}</strong> ({parsedMeta.fileType} · {parsedMeta.provider} · {parsedMeta.count} segments)
               </span>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
@@ -296,7 +323,10 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={() => setProposals([])}
+                  onClick={() => {
+                    setProposals([]);
+                    setRiskFlags([]);
+                  }}
                 >
                   <X size={14} /> Discard
                 </button>
@@ -311,8 +341,8 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
                     <th>Field</th>
                     <th>Current</th>
                     <th>Extracted</th>
-                    <th>Source Citation</th>
-                    <th>Confidence</th>
+                    <th>Citation</th>
+                    <th>Verbatim Proof Excerpt</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -326,9 +356,7 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
                           onChange={(e) =>
                             setProposals((prev) =>
                               prev.map((item) =>
-                                item.id === p.id
-                                  ? { ...item, accepted: e.target.checked }
-                                  : item,
+                                item.id === p.id ? { ...item, accepted: e.target.checked } : item,
                               ),
                             )
                           }
@@ -339,11 +367,9 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
                       <td className="num" style={{ color: 'var(--amber)', fontWeight: 700 }}>
                         {p.proposedDisplay}
                       </td>
-                      <td className="mono">{p.sourceFile} · {p.citation}</td>
-                      <td>
-                        <span className={`badge ${p.confidence === 'high' ? 'badge-ok' : 'badge-warn'}`}>
-                          {p.confidence}
-                        </span>
+                      <td className="mono">{p.citation}</td>
+                      <td className="wrap muted" style={{ fontSize: 11.5 }}>
+                        {p.proofSnippet ? `"${p.proofSnippet}"` : p.sourceFile}
                       </td>
                     </tr>
                   ))}
@@ -421,7 +447,7 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
           </div>
 
           <div className="toggle-row">
-            <span>Put &amp; Call Option (Defer deposit/duty until settlement)</span>
+            <span>Put &amp; Call Option (Credit option fee toward settlement)</span>
             <input
               id="toggle-put-call"
               type="checkbox"
@@ -435,7 +461,7 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
           {inputs.putCallOptionEnabled && (
             <NumericInput
               id="input-option-fee"
-              label="Option Fee (Month 0)"
+              label="Option Fee (Month 0, Credited)"
               unit="AUD"
               value={inputs.optionFeeAud}
               min={0}
@@ -529,10 +555,108 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
               <span className="panel-code">01-C</span>
               Yield, Construction &amp; {inputs.exitMode === 'btr' ? 'BTR Income' : 'Sales Revenue'}
             </h2>
-            <span className="mono muted" style={{ fontSize: 11 }}>
-              Eff. {derived.cashflow.efficiencyRatioPct.toFixed(1)}% · {derived.cashflow.totalLotsOrUnits} yield
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                className={`badge ${
+                  qsAudit.overallStatus === 'aligned'
+                    ? 'badge-ok'
+                    : qsAudit.overallStatus === 'caution'
+                      ? 'badge-warn'
+                      : 'badge-danger'
+                }`}
+                style={{ border: 'none', cursor: 'pointer' }}
+                onClick={() => setTab('solve')}
+                title={`${inputs.state} QS Build Band: $${qsAudit.expectedBuildLowPerSqm}–$${qsAudit.expectedBuildHighPerSqm}/m²`}
+              >
+                QS: {qsAudit.overallStatus}
+              </button>
+              <button
+                id="toggle-mix-btn"
+                type="button"
+                className={`btn btn-sm${showMixEditor ? ' btn-primary' : ''}`}
+                onClick={() => setShowMixEditor((prev) => !prev)}
+              >
+                <Layers size={12} /> {showMixEditor ? 'Hide Mix' : 'Unit Mix'}
+              </button>
+            </div>
           </div>
+
+          {showMixEditor && (
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Typology</th>
+                    <th className="num">Count</th>
+                    <th className="num">NSA m²</th>
+                    <th className="num">Price ($)</th>
+                    <th className="num">Bays/u</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeMix.map((row, idx) => (
+                    <tr key={row.id}>
+                      <td style={{ fontWeight: 600 }}>{row.label}</td>
+                      <td className="num">
+                        <input
+                          type="number"
+                          min={0}
+                          max={2000}
+                          className="input mono"
+                          style={{ width: 64, minHeight: 28, padding: '2px 6px' }}
+                          value={row.count}
+                          onChange={(e) =>
+                            updateMixRow(idx, { count: Math.max(0, Math.round(Number(e.target.value) || 0)) })
+                          }
+                        />
+                      </td>
+                      <td className="num">
+                        <input
+                          type="number"
+                          min={15}
+                          max={5000}
+                          className="input mono"
+                          style={{ width: 68, minHeight: 28, padding: '2px 6px' }}
+                          value={row.avgNsaSqm}
+                          onChange={(e) =>
+                            updateMixRow(idx, { avgNsaSqm: Math.max(15, Number(e.target.value) || 15) })
+                          }
+                        />
+                      </td>
+                      <td className="num">
+                        <input
+                          type="number"
+                          min={50000}
+                          step={25000}
+                          className="input mono"
+                          style={{ width: 102, minHeight: 28, padding: '2px 6px' }}
+                          value={row.salePriceAud}
+                          onChange={(e) =>
+                            updateMixRow(idx, { salePriceAud: Math.max(0, Number(e.target.value) || 0) })
+                          }
+                        />
+                      </td>
+                      <td className="num">
+                        <input
+                          type="number"
+                          min={0}
+                          max={6}
+                          step={0.25}
+                          className="input mono"
+                          style={{ width: 60, minHeight: 28, padding: '2px 6px' }}
+                          value={row.carBaysPerUnit}
+                          onChange={(e) =>
+                            updateMixRow(idx, { carBaysPerUnit: Math.max(0, Number(e.target.value) || 0) })
+                          }
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           {stage0 && (
             <div className="field-grid">
@@ -548,6 +672,7 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
                 onValidChange={(v) =>
                   updateInputs((d) => {
                     d.stages[0].lotsOrUnits = Math.round(v);
+                    d.unitMix = undefined;
                     return d;
                   })
                 }
@@ -566,6 +691,7 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
                   onValidChange={(v) =>
                     updateInputs((d) => {
                       d.stages[0].avgSalePriceAud = v;
+                      d.unitMix = undefined;
                       return d;
                     })
                   }
@@ -637,7 +763,7 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
               <NumericInput
                 id="input-build-rate"
                 label="Build Cost Rate"
-                unit="$/m² GFA"
+                unit={`QS $${qsAudit.expectedBuildLowPerSqm}–$${qsAudit.expectedBuildHighPerSqm}/m²`}
                 value={stage0.constructionRatePerSqmAud}
                 min={0}
                 max={50_000}
@@ -769,7 +895,7 @@ export function DealDropView({ onOpenCompanion, onNotice }: DealDropViewProps) {
 
           {stage0 && (
             <div className="toggle-row">
-              <span>Basement Excavation Parking (triggers cost-cliff radar)</span>
+              <span>Basement Excavation Parking (triggers cost-cliff &amp; QS bay guardrails)</span>
               <input
                 type="checkbox"
                 checked={stage0.basementParking}

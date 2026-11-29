@@ -5,8 +5,10 @@ import type {
   FeasibilityInputs,
   LenderAuditResult,
   MonteCarloResult,
+  QsRealityAudit,
   ReverseSolveSuite,
   SensitivityMatrixResult,
+  VendorIndifferenceResult,
 } from '../../engine/types';
 
 export const COMMERCIAL_DISCLAIMER =
@@ -35,8 +37,10 @@ export function buildCreditPackPdfBlob(params: {
   lenderAudit: LenderAuditResult;
   sensitivity: SensitivityMatrixResult;
   monteCarlo: MonteCarloResult | null;
+  qsAudit?: QsRealityAudit;
+  vendorCurve?: VendorIndifferenceResult;
 }): Blob {
-  const { inputs, result, reverseSolve, lenderAudit, sensitivity, monteCarlo } = params;
+  const { inputs, result, reverseSolve, lenderAudit, sensitivity, monteCarlo, qsAudit, vendorCurve } = params;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
   // Header band
@@ -91,9 +95,9 @@ export function buildCreditPackPdfBlob(params: {
     [
       'Lender Bankability Verdict',
       `${lenderAudit.verdict.toUpperCase()} (${lenderAudit.profileName})`,
-      inputs.exitMode === 'btr' ? 'Yield-on-Cost / DSCR' : 'GST Regime / Net GST',
-      inputs.exitMode === 'btr'
-        ? `${fmtPct(result.btr.yieldOnCostPct)} / ${result.btr.stabilisedDscr.toFixed(2)}x`
+      qsAudit ? 'AU QS Cost-Reality Check' : 'GST Regime / Net GST',
+      qsAudit
+        ? `${qsAudit.overallStatus.toUpperCase()} (${inputs.state} Band $${qsAudit.expectedBuildLowPerSqm}–$${qsAudit.expectedBuildHighPerSqm}/m²)`
         : `${inputs.gstScheme} (${fmtExact(result.gst.netGstPayableAud)})`,
     ],
   ];
@@ -160,14 +164,43 @@ export function buildCreditPackPdfBlob(params: {
     margin: { left: 14, right: 14 },
   });
 
-  // Page 2: Sensitivity, Monte Carlo & Source Provenance
+  // Page 2: Vendor Indifference Offer Ladder, Sensitivity, Monte Carlo & Provenance
   doc.addPage();
+  let cursorY = 18;
+
+  if (vendorCurve && vendorCurve.offers.length > 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.text(
+      `4. Vendor Indifference Curve (${vendorCurve.anchorTargetPct.toFixed(1)}% ${vendorCurve.anchorMetric === 'irr' ? 'Equity IRR' : 'Dev Margin'} Anchor)`,
+      14,
+      cursorY,
+    );
+    autoTable(doc, {
+      startY: cursorY + 3,
+      head: [['Acquisition Structure', 'Indifference Bid', 'Δ vs Cash', 'Peak Equity', 'Terms']],
+      body: vendorCurve.offers.map((o) => [
+        o.label,
+        fmtExact(o.indifferenceLandPriceAud),
+        o.deltaVsCashAud === 0 ? 'Baseline' : `${o.deltaVsCashAud > 0 ? '+' : ''}${fmtMoney(o.deltaVsCashAud)}`,
+        fmtMoney(o.peakEquityAud),
+        o.termsNote,
+      ]),
+      theme: 'striped',
+      headStyles: { fillColor: [16, 20, 27], fontSize: 7.6 },
+      styles: { fontSize: 7.3, cellPadding: 2 },
+      columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } },
+      margin: { left: 14, right: 14 },
+    });
+    cursorY = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 62) + 8;
+  }
+
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
-  doc.text('4. Two-Way Sensitivity Matrix (Dev Margin %)', 14, 18);
+  doc.text('5. Two-Way Sensitivity Matrix (Dev Margin %)', 14, cursorY);
 
   autoTable(doc, {
-    startY: 22,
+    startY: cursorY + 3,
     head: [
       [
         `${sensitivity.rowLabel} \\ ${sensitivity.colLabel}`,
@@ -179,19 +212,19 @@ export function buildCreditPackPdfBlob(params: {
       ...row.map((cell) => `${cell.devMarginPct.toFixed(1)}% (${fmtMoney(cell.rlvAud)})`),
     ]),
     theme: 'grid',
-    headStyles: { fillColor: [16, 20, 27], fontSize: 8 },
-    styles: { fontSize: 7.8, halign: 'center', cellPadding: 2.4 },
+    headStyles: { fillColor: [16, 20, 27], fontSize: 7.8 },
+    styles: { fontSize: 7.5, halign: 'center', cellPadding: 2.1 },
     margin: { left: 14, right: 14 },
   });
 
-  const yAfterSens = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 72;
+  cursorY = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 120) + 8;
   if (monteCarlo) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10.5);
-    doc.text(`5. Stochastic Risk (${monteCarlo.iterations.toLocaleString('en-AU')}-Run Monte Carlo)`, 14, yAfterSens + 9);
+    doc.text(`6. Stochastic Risk (${monteCarlo.iterations.toLocaleString('en-AU')}-Run Monte Carlo)`, 14, cursorY);
 
     autoTable(doc, {
-      startY: yAfterSens + 13,
+      startY: cursorY + 3,
       head: [['Metric', 'P10 (Downside)', 'P50 (Median)', 'P90 (Upside)', 'Risk Probabilities']],
       body: [
         ['Residual Land Value', fmtExact(monteCarlo.rlv.p10), fmtExact(monteCarlo.rlv.p50), fmtExact(monteCarlo.rlv.p90), `P(Loss) = ${monteCarlo.probLossPct.toFixed(1)}%`],
@@ -199,40 +232,39 @@ export function buildCreditPackPdfBlob(params: {
         ['Equity IRR', fmtPct(monteCarlo.equityIrrPct.p10), fmtPct(monteCarlo.equityIrrPct.p50), fmtPct(monteCarlo.equityIrrPct.p90), `P(Covenant Breach) = ${monteCarlo.probCovenantBreachPct.toFixed(1)}%`],
       ],
       theme: 'grid',
-      headStyles: { fillColor: [16, 20, 27], fontSize: 8 },
-      styles: { fontSize: 8, cellPadding: 2.4 },
+      headStyles: { fillColor: [16, 20, 27], fontSize: 7.8 },
+      styles: { fontSize: 7.6, cellPadding: 2.1 },
       margin: { left: 14, right: 14 },
     });
+    cursorY = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 168) + 8;
   }
 
-  // Provenance / Citation Ledger
-  const yAfterMc = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 120;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
-  doc.text('6. Extracted Document Citations & Provenance Ledger', 14, yAfterMc + 10);
+  doc.text('7. Extracted Document Citations & Provenance Ledger', 14, cursorY);
 
   autoTable(doc, {
-    startY: yAfterMc + 14,
+    startY: cursorY + 3,
     head: [['Assumption', 'Value Applied', 'Source Document', 'Page / Cell Citation']],
     body:
       inputs.provenance.length > 0
         ? inputs.provenance.map((p) => [p.label, p.valueSummary, p.sourceFile, p.citation])
         : [['Manual / Template Underwriting', 'User-controlled inputs', 'Direct Workstation Entry', 'All values computed deterministically']],
     theme: 'striped',
-    headStyles: { fillColor: [16, 20, 27], fontSize: 8 },
-    styles: { fontSize: 7.8, cellPadding: 2.2 },
+    headStyles: { fillColor: [16, 20, 27], fontSize: 7.8 },
+    styles: { fontSize: 7.5, cellPadding: 2 },
     margin: { left: 14, right: 14 },
   });
 
   // Disclaimer footer box on page 2
   doc.setFillColor(245, 245, 242);
   doc.setDrawColor(190, 195, 205);
-  doc.rect(14, 262, 182, 22, 'FD');
+  doc.rect(14, 263, 182, 21, 'FD');
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.2);
+  doc.setFontSize(7.1);
   doc.setTextColor(60, 68, 82);
   const splitDisclaimer = doc.splitTextToSize(COMMERCIAL_DISCLAIMER, 176);
-  doc.text(splitDisclaimer, 17, 268);
+  doc.text(splitDisclaimer, 17, 269);
 
   return doc.output('blob');
 }

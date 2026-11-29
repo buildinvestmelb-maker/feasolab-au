@@ -147,7 +147,7 @@ describe('Feaso Lab. DA — Private Data Wall, Idempotency & Safe Ingestion', ()
     const badPdf = new File(['not a real pdf'], 'corrupt.pdf', { type: 'application/pdf' });
     await expect(parseDealDocument(badPdf, base)).rejects.toThrow(/valid PDF/i);
 
-    // Valid CSV QS/IM schedule extracts cited assumptions cleanly
+    // Valid CSV QS/IM schedule extracts cited assumptions, verbatim proofs, and DD risk flags cleanly
     const csvContent = [
       'Item,Value',
       'Location,240 Military Rd Neutral Bay NSW 2089',
@@ -157,18 +157,25 @@ describe('Feaso Lab. DA — Private Data Wall, Idempotency & Safe Ingestion', ()
       'GFA,4100 m2',
       'Construction Rate,$4,650 /m2',
       'Average Sale Price,$1,350,000',
+      'Special Condition,Contract subject to Put and Call Option; Margin Scheme applies',
+      'Environmental Note,Phase 1 site contamination remediation allowance required',
     ].join('\n');
     const csvFile = new File([csvContent], 'qs_schedule.csv', { type: 'text/csv' });
     const parsed = await parseDealDocument(csvFile, base);
 
-    expect(parsed.proposals.length).toBeGreaterThanOrEqual(5);
+    expect(parsed.proposals.length).toBeGreaterThanOrEqual(7);
     const landProp = parsed.proposals.find((p) => p.fieldKey === 'landPriceAud');
     expect(landProp?.proposedValue).toBe(9_200_000);
     expect(landProp?.citation).toContain('Row');
+    expect(landProp?.proofSnippet).toContain('9,200,000');
+    expect(parsed.proposals.some((p) => p.fieldKey === 'gstScheme' && p.proposedValue === 'margin-scheme')).toBe(true);
+    expect(parsed.proposals.some((p) => p.fieldKey === 'putCallOptionEnabled')).toBe(true);
+    expect(parsed.riskFlags.some((f) => f.id === 'flag-contamination')).toBe(true);
 
     const updated = applyAcceptedProposals(base, parsed.proposals);
     expect(updated.landPriceAud).toBe(9_200_000);
     expect(updated.state).toBe('NSW');
+    expect(updated.putCallOptionEnabled).toBe(true);
     expect(updated.provenance.some((p) => p.sourceFile === 'qs_schedule.csv')).toBe(true);
   });
 

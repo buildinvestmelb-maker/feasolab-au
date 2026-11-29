@@ -47,7 +47,7 @@ import { formatAudCompact, formatPct, formatSignedAud } from './utils/format';
 const TABS: Array<{ id: WorkspaceTab; code: string; label: string }> = [
   { id: 'deal', code: '01', label: 'Deal & Drop' },
   { id: 'cashflow', code: '02', label: 'Cashflow & Tax' },
-  { id: 'solve', code: '03', label: 'Reverse-Solve' },
+  { id: 'solve', code: '03', label: 'Reverse-Solve & Negotiate' },
   { id: 'lender', code: '04', label: 'Lender & Risk' },
   { id: 'scenarios', code: '05', label: 'Scenarios & AI Desk' },
 ];
@@ -330,6 +330,8 @@ export function App() {
           lenderAudit: derived.lenderAudit,
           sensitivity: derived.sensitivity,
           monteCarlo,
+          qsAudit: derived.qsAudit,
+          vendorCurve: derived.vendorCurve,
         });
         showNotice('Exported IC & Lender Credit Pack (.PDF).', 'ok');
       } else if (kind === 'xlsx') {

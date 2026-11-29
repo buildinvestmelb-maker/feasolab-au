@@ -6,22 +6,26 @@
 
 ## Commercial Capabilities
 
-- **Zero-Entry Document Ingestion (`src/engines/ingest/documentParser.ts`)**
+- **Zero-Entry Structured AI Document Ingestion (`src/engines/ingest/documentParser.ts`, `api/ai-extract.ts`)**
   - Drop Information Memorandums (IM), Contracts of Sale, QS Cost Plans, Planning Reports, or Sales Price Lists (`.pdf`, `.xlsx`, `.xls`, `.csv`, `.docx`, `.json`, max `25 MB`).
-  - Extracts assumptions into a **Cited Diff Table** showing source filename and exact page/sheet/row citation with per-row Accept/Reject controls prior to mutating the model.
+  - Extracts assumptions, GST Margin Scheme / Put & Call clauses, and DD red flags (contamination, heritage, easements, flood) into a **Cited Diff Table** with verbatim page/row proof excerpts and Accept/Reject controls.
+- **Vendor Indifference Curve — Live Negotiation Table (`src/engine/vendorNegotiation.ts`)**
+  - Solves exact equivalent land prices across **60-Day Cash**, **6-Month Standard**, **12-Month & 18-Month Put & Call Options**, and **Land-Contribution JV** holding Equity IRR % (or Dev Margin %) strictly constant — plus interactive Settlement & Option Fee sliders and 1-click Term Sheet copy.
+- **Product-Mix & Basement-Cliff Arbitrage Solver (`src/engine/mixOptimizer.ts`)**
+  - Granular typology mix schedule (`1-Bed / 2-Bed / 3-Bed / Penthouse` or lots/townhouses/industrial) plus a deterministic solver that eliminates basement excavation levels (`B2 → B1`) and maximises RLV inside the fixed GFA envelope.
+- **AU QS Cost-Reality & Margin-of-Safety Guardrails (`src/engine/qsBenchmarks.ts`)**
+  - Cross-checks build rates (`$/m²`), basement car bay rates, contingency, consultant fees, floorplate efficiency, and BTR opex against 8-state Australian Rawlinsons/AIQS benchmark bands.
 - **Deterministic 8-State Australian Financial Core (`src/engine/`)**
   - **Universal 8-Jurisdiction Statutory Engine (`auStatutory.ts`):** Editable progressive Transfer Duty brackets + Foreign Purchaser Surcharge, Annual Land Tax + Absentee Surcharge, VIC GAIC & Windfall Gains Tax (WGT), ACT Lease Variation Charge (LVC), and state infrastructure levies (`NSW`, `VIC`, `QLD`, `WA`, `SA`, `TAS`, `ACT`, `NT`).
   - **ATO GST Engine (`gstEngine.ts`):** Margin Scheme (Div 75), Full GST (Div 9), GST-Free, plus automatic **Residential BTR Input-Tax-Credit (ITC) Disallowance** detection and Margin vs. Full GST net cash comparison.
   - **84-Month Multi-Stage Cashflow, BTR/Hold & Capital Stack (`cashflowEngine.ts`):** Put & Call deferred settlement options, normalised S-curve construction drawdowns, BTR stabilised NOI / Yield-on-Cost / Terminal Value / DSCR & ICR, Senior Debt (dual LTC & LVR caps), Mezzanine, Preferred Equity, and 2-Tier JV Promote Waterfall.
 - **Reverse-Solve, Deal Rescue & Hidden-Cost Radar (`solvers.ts`, `dealRescue.ts`)**
-  - Instant goal-seek for **Max Land Bid (RLV)**, **Required End Sale Price (`$/m²`)**, **Max Build Rate Ceiling (`$/m²`)**, and **Required BTR Weekly Rent**.
-  - **Deal Rescue Optimizer** simulating and ranking commercial restructures (*Put & Call Deferred Settlement*, *2-Stage Capital Recycling*, *Mezzanine Stack Rebalance*, *Margin Scheme / BTR Pivot*) with 1-click cloning into the 4-scenario **Scenario Arena**.
-  - **Hidden-Cost Radar:** Exact `$/day` & `$/month` DA/VCAT/title delay burn clock, Basement Parking Cost-Cliff Detector, and NSA/GFA efficiency drag alerts.
+  - Instant goal-seek for **Max Land Bid (RLV)**, **Required End Sale Price (`$/m²`)**, **Max Build Rate Ceiling (`$/m²`)**, and **Required BTR Weekly Rent**, plus ranked Deal Rescue restructures and exact `$/day` DA/VCAT delay burn clock.
 - **Live Lender Credit Radar & 10,000-Run Monte Carlo (`lenderRadar.ts`, `sensitivity.ts`, `monteCarlo.worker.ts`)**
   - Evaluates live bankability against **Major Bank (Big 4)**, **Non-Bank / Private Credit**, and **Custom** credit mandates (LTC, LVR, Net Pre-Sale Debt Cover, Equity-In-First, Cost-to-Complete buffer, Sunset Clause headroom, BTR DSCR).
   - Exact Walk-Away Break-Even Limits, 5×5 Two-Way Sensitivity Heat Grid, and Web Worker 10,000-run Monte Carlo (`P10/P50/P90`, `P(Loss)`, `P(Covenant Breach)`, Histogram, and Deal-Breaker Tornado).
 - **Commercial Deliverable Exports (`src/engines/export/`)**
-  - **Investment Committee & Lender Credit PDF Pack** (`jsPDF` + `jspdf-autotable`)
+  - **Investment Committee & Lender Credit PDF Pack** (with Vendor Indifference Ladder & QS Cost-Reality Check)
   - **Live-Formula 5-Sheet Excel Workbook (`.XLSX`)** (`exceljs` with real `SUM`, `MAX`, `IF`, and cross-sheet Excel formulas)
   - **Monthly Cashflow `.CSV`** & **`@devaware/os-bridge` `SiteProject` `.JSON`**
 - **Private Cloud Vault & Strict Data Wall (`src/data/cloudDealStore.ts`, `supabase/migrations/001_feasolab_deals.sql`)**
@@ -35,10 +39,10 @@ Configure these Environment Variables in your Vercel project settings (see `.env
 | :--- | :--- | :--- | :--- |
 | `VITE_SUPABASE_URL` | Client + Server | Optional (Recommended for multi-device cloud sync) | Supabase project HTTPS URL (`https://<ref>.supabase.co`). Run `supabase/migrations/001_feasolab_deals.sql` once in Supabase SQL Editor. |
 | `VITE_SUPABASE_ANON_KEY` | Client + Server | Optional (Recommended with `VITE_SUPABASE_URL`) | Supabase public anon key (safe with Postgres RLS enabled). |
-| `OPENAI_API_KEY` | Server Only (`/api/ai-deal-desk`) | Optional | Enables OpenAI-assisted Deal Desk synthesis in `/api/ai-deal-desk`. |
-| `ANTHROPIC_API_KEY` | Server Only (`/api/ai-deal-desk`) | Optional | Alternative server-side Anthropic Claude provider for `/api/ai-deal-desk`. |
-| `GEMINI_API_KEY` | Server Only (`/api/ai-deal-desk`) | Optional | Alternative server-side Google Gemini provider for `/api/ai-deal-desk`. |
-| `AI_MODEL` | Server Only (`/api/ai-deal-desk`) | Optional | Custom model override (e.g., `gpt-4o-mini` or `gemini-2.0-flash`). |
+| `OPENAI_API_KEY` | Server Only (`/api/ai-deal-desk`, `/api/ai-extract`) | Optional | Enables OpenAI structured document extraction and Deal Desk synthesis. |
+| `ANTHROPIC_API_KEY` | Server Only (`/api/ai-deal-desk`, `/api/ai-extract`) | Optional | Alternative server-side Anthropic Claude provider. |
+| `GEMINI_API_KEY` | Server Only (`/api/ai-deal-desk`, `/api/ai-extract`) | Optional | Alternative server-side Google Gemini provider. |
+| `AI_MODEL` | Server Only (`/api/ai-deal-desk`, `/api/ai-extract`) | Optional | Custom model override (e.g., `gpt-4o-mini` or `gemini-2.0-flash`). |
 | `VITE_ALLOWED_ORIGIN_REGEX` | Client | Optional | Custom allowed host regex when embedded in a custom `devaware-os` deployment. |
 
 > If optional Supabase or LLM keys are omitted, Feaso Lab. DA runs cleanly with its per-account salted persistent IndexedDB vault and 100% deterministic financial and Deal Desk solvers.

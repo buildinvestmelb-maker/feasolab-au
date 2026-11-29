@@ -288,6 +288,9 @@ export interface FeasibilityInputs {
   // Monte Carlo Config
   monteCarlo: MonteCarloConfig;
 
+  // Optional granular typology product mix (auto-syncs into Stage 1 yield, NSA, GFA & car bays)
+  unitMix?: UnitMixItem[];
+
   // Citations & Ecosystem Sync State
   provenance: AssumptionProvenance[];
   syncLocks: EcosystemSyncLocks;
@@ -627,8 +630,91 @@ export interface ExtractedFieldProposal {
   proposedValue: string | number;
   sourceFile: string;
   citation: string;
+  proofSnippet?: string;
   confidence: 'high' | 'medium';
   accepted: boolean;
+}
+
+export interface ExtractedRiskFlag {
+  id: string;
+  severity: 'warn' | 'breach' | 'info';
+  title: string;
+  citation: string;
+  snippet: string;
+}
+
+export interface UnitMixItem {
+  id: string;
+  label: string;
+  count: number;
+  avgNsaSqm: number;
+  salePriceAud: number;
+  weeklyRentAud: number;
+  carBaysPerUnit: number;
+}
+
+export interface VendorOfferPoint {
+  id: string;
+  label: string;
+  shortLabel: string;
+  settlementMonth: number;
+  optionFeePct: number;
+  isLandJv: boolean;
+  indifferenceLandPriceAud: number;
+  deltaVsCashAud: number;
+  deltaVsAskAud: number;
+  peakEquityAud: number;
+  achievedIrrPct: number | null;
+  achievedMarginPct: number;
+  termsNote: string;
+  inputs: FeasibilityInputs;
+}
+
+export interface VendorIndifferenceResult {
+  anchorMetric: 'irr' | 'margin';
+  anchorTargetPct: number;
+  cashBaselineLandAud: number;
+  maxStructureUpliftAud: number;
+  offers: VendorOfferPoint[];
+}
+
+export interface MixArbitrageProposal {
+  id: string;
+  title: string;
+  tag: string;
+  summary: string;
+  mix: UnitMixItem[];
+  totalUnits: number;
+  totalNsaSqm: number;
+  totalCarBays: number;
+  basementLevelsBefore: number;
+  basementLevelsAfter: number;
+  newRlvAud: number;
+  deltaRlvAud: number;
+  newMarginPct: number;
+  deltaMarginPct: number;
+  newPreSaleCoverPct: number;
+  restructuredInputs: FeasibilityInputs;
+}
+
+export interface QsBenchmarkCheck {
+  id: string;
+  category: string;
+  measuredLabel: string;
+  benchmarkLabel: string;
+  status: 'ok' | 'warn' | 'breach';
+  exposureAud: number;
+  detail: string;
+}
+
+export interface QsRealityAudit {
+  state: AustralianState;
+  stateCostIndex: number;
+  expectedBuildLowPerSqm: number;
+  expectedBuildHighPerSqm: number;
+  overallStatus: 'aligned' | 'caution' | 'unrealistic';
+  riskCount: number;
+  checks: QsBenchmarkCheck[];
 }
 
 export interface DealScenario {
