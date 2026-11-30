@@ -7,6 +7,7 @@ export interface FeasoUserSession {
   displayName: string;
   provider: 'supabase' | 'local-vault';
   accessToken?: string;
+  isGuest?: boolean;
 }
 
 const DB_NAME = 'feasolab_da_vault_v1';
@@ -14,6 +15,7 @@ const DB_VERSION = 1;
 const STORE_ACCOUNTS = 'accounts';
 const STORE_DEALS = 'deals';
 const SESSION_STORAGE_KEY = 'feasolab_da_active_session_v1';
+const LOCAL_GUEST_ID_KEY = 'feasolab_local_guest_id_v1';
 
 interface LocalAccountRecord {
   email: string;
@@ -66,10 +68,47 @@ function randomHex(bytes = 10): string {
 // Memory fallback for test environments (jsdom) where IndexedDB is unavailable
 const memoryAccounts = new Map<string, LocalAccountRecord>();
 const memoryDeals = new Map<string, SavedDealRecord>();
+let fallbackGuestId: string | null = null;
 
 export function __resetTestMemoryVault(): void {
   memoryAccounts.clear();
   memoryDeals.clear();
+  fallbackGuestId = null;
+}
+
+function generateLocalGuestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `local-guest-${crypto.randomUUID()}`;
+  }
+  return `local-guest-${randomHex(16)}`;
+}
+
+export function getOrCreateLocalGuestSession(): FeasoUserSession {
+  let guestId: string | null = null;
+  if (typeof window !== 'undefined') {
+    try {
+      const stored = window.localStorage.getItem(LOCAL_GUEST_ID_KEY)?.trim();
+      if (stored && stored.startsWith('local-guest-')) {
+        guestId = stored;
+      } else {
+        guestId = generateLocalGuestId();
+        window.localStorage.setItem(LOCAL_GUEST_ID_KEY, guestId);
+      }
+    } catch {
+      // Safe fallback when localStorage is unavailable
+    }
+  }
+  if (!guestId) {
+    if (!fallbackGuestId) fallbackGuestId = generateLocalGuestId();
+    guestId = fallbackGuestId;
+  }
+  return {
+    userId: guestId,
+    email: 'local@feaso.lab',
+    displayName: 'Local Workspace',
+    provider: 'local-vault',
+    isGuest: true,
+  };
 }
 
 function openVaultDb(): Promise<IDBDatabase | null> {
@@ -177,6 +216,10 @@ export function loadActiveSession(): FeasoUserSession | null {
   } catch {
     return null;
   }
+}
+
+export function loadOrCreateActiveSession(): FeasoUserSession {
+  return loadActiveSession() ?? getOrCreateLocalGuestSession();
 }
 
 function persistSession(session: FeasoUserSession | null): void {

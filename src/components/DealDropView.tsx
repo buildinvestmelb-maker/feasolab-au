@@ -6,7 +6,7 @@ import {
   Layers,
   Lock,
   Plus,
-  Sparkles,
+  SlidersHorizontal,
   Trash2,
   Unlock,
   Upload,
@@ -271,10 +271,10 @@ export function DealDropView({ onOpenCompanion, onOpenIntel, onNotice }: DealDro
                 : 'OS BRIDGE READY'}
             </span>
             <button type="button" className="btn btn-sm" onClick={() => onOpenCompanion('cutsheet-au')}>
-              Map Lab
+              CutSheet.lab
             </button>
             <button type="button" className="btn btn-sm" onClick={() => onOpenCompanion('homelab-au')}>
-              HomeLab
+              Home.lab
             </button>
             <button type="button" className="btn btn-sm" onClick={() => onOpenCompanion('formgen-au')}>
               FormGen
@@ -358,7 +358,7 @@ export function DealDropView({ onOpenCompanion, onOpenIntel, onNotice }: DealDro
               disabled={ingesting}
               onClick={runSampleImDrop}
             >
-              <Sparkles size={12} color="var(--amber)" /> Test Sample IM / QS
+              <SlidersHorizontal size={12} color="var(--amber)" /> Test Sample IM / QS
             </button>
             <button
               type="button"

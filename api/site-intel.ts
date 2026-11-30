@@ -417,8 +417,8 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
       provenance: 'calibrated-lookup',
       message:
         state === 'SA'
-          ? 'Geocoded SA location cleanly. SA vector title area requires PlanSA / Map Lab manual trace — enter site area directly or open Map Lab.'
-          : `Geocoded ${state} location cleanly, but no registered parcel polygon intersected that exact point. Try clicking directly inside the lot in Map Lab.`,
+          ? 'Geocoded SA location cleanly. SA vector title area requires PlanSA / CutSheet.lab manual trace — enter site area directly or open CutSheet.lab.'
+          : `Geocoded ${state} location cleanly, but no registered parcel polygon intersected that exact point. Try clicking directly inside the lot in CutSheet.lab.`,
     });
   } catch {
     res.status(200).json({

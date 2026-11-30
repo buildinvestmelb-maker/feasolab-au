@@ -3,18 +3,34 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Feaso Lab. DA — Commercial Australian Property Development Feasibility</title>
+    <title>Feaso.lab — Development Awareness. Lab</title>
     <meta
       name="description"
-      content="Commercial-grade Australia-wide property development feasibility workstation with deterministic 8-state statutory tax, zero-entry document ingestion, reverse-solve deal structuring, lender credit radar, and 10,000-run Monte Carlo risk analysis."
+      content="Commercial Australia-wide property development feasibility workstation from Development Awareness. Lab, with deterministic 8-state statutory tax, document extraction, reverse-solve structuring, lender credit audit and 10,000-run Monte Carlo risk analysis."
     />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200..900&family=Mona+Sans:wdth,wght@75..125,200..900&family=Geist+Mono:wght@300..700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('da-f-theme');
+          var theme =
+            saved === 'light' || saved === 'dark'
+              ? saved
+              : window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+                ? 'light'
+                : 'dark';
+          document.documentElement.setAttribute('data-theme', theme);
+        } catch (e) {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

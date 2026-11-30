@@ -119,7 +119,7 @@ export function DealHistoryDrawer({
           <div className="rescue-card">
             <div style={{ fontWeight: 600 }}>No saved feasibilities yet</div>
             <div className="muted" style={{ fontSize: 12 }}>
-              Click <strong>Save Deal</strong> in the top bar to persist this feasibility and its scenarios to your private vault.
+              Click <strong>Save</strong> in the top bar to save this feasibility and its scenarios to your workspace vault. Active edits also auto-save locally on this browser.
             </div>
           </div>
         ) : (

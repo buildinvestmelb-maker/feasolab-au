@@ -1,26 +1,30 @@
-# Feaso Lab. DA (`feasolab-au`)
+# Feaso.lab — Development Awareness. Lab (`feasolab-au`)
 
-**Commercial Australia-Wide AI Property Development Feasibility Workstation** — superseding `feaso-os` with 8-state Australian statutory tax parity, Build-to-Sell & Build-to-Rent/Hold modelling, zero-entry document ingestion with page/cell citations, reverse-solve & Deal Rescue structuring, live lender credit covenant auditing, hidden-cost diagnostics, 10,000-run Monte Carlo Web Worker risk analysis, live-formula `.XLSX` + `.PDF` IC/Lender pack exports, and native `@devaware/os-bridge` sync.
+**Commercial Australia-Wide AI Property Development Feasibility Workstation** under [Development Awareness. Lab](https://development-awareness-website.vercel.app) — with 8-state Australian statutory tax parity, Build-to-Sell & Build-to-Rent/Hold modelling, zero-entry document extraction with page/cell citations, reverse-solve & Deal Rescue structuring, live lender credit covenant auditing, hidden-cost diagnostics, 10,000-run Monte Carlo Web Worker risk analysis, live-formula `.XLSX` + `.PDF` IC/Lender pack exports, automatic local persistence (zero required login), optional Cloud Sync, and native `@devaware/os-bridge` sync.
 
 [![Import & Deploy on Vercel](https://vercel.com/button)](https://vercel.com/new/import?s=https://github.com/buildinvestmelb-maker/feasolab-au)
 
 ## Commercial Capabilities
 
-- **Enterprise Palantir Layer B Intelligence (`06 Enterprise Intel` — `src/components/EnterpriseIntelView.tsx`, `api/{site-intel,rba-curve,market-telemetry}.ts`)**
+- **Instant Local Workspace + Optional Cloud Sync (`src/data/cloudDealStore.ts`, `src/components/AuthScreen.tsx`)**
+  - Opens directly into the full feasibility workstation with zero blocking sign-in wall.
+  - Auto-provisions a device-local workspace (`local-guest-*`) backed by persistent IndexedDB for saved deals, private submarket comparables, and completed project post-mortems, plus debounced active draft auto-saving (`feasolab_draft_v1`).
+  - Optional **Cloud Sync** modal enables multi-device Supabase Auth + Postgres Row-Level Security (`auth.uid() = user_id`) while preserving strict per-account private data isolation.
+- **Enterprise Intelligence · Layer B (`06 Enterprise Intel` — `src/components/EnterpriseIntelView.tsx`, `api/{site-intel,rba-curve,market-telemetry}.ts`)**
   - **1. 8-State Cadastre, Planning & Overlay Intelligence Graph (`cadastrePlanning.ts`, `/api/site-intel`):** Queries official Australian Government GIS endpoints (`Spatial Services NSW`, `Vicmap WFS`, `QSpatial DCDB`, `Landgate SLIP`, `PlanSA`, `theLIST`, `ACTmapi`, `NT Cadastre`), evaluates zone FSR/height envelopes, and prices physical/statutory overlays (*Heritage*, *Flood LSIO*, *Bushfire BAL-29*, *Contamination EAO*, *Sewer Easement*, *Acoustic*) into exact dollar cost + state tribunal delay burn (`VCAT`, `NSW LEC`, `QLD P&E`, `WA SAT`, `SA ERDC`, `TASCAT`, `ACAT`, `NTCAT`).
   - **2. Submarket Comps, Valuation Ceiling Risk & Absorption Velocity (`submarketIntel.ts`, `/api/market-telemetry`):** Live ABS Building Approvals SDMX telemetry + Comparable Sales ledger (P25/Median/P75), bank settlement valuation haircut stress test, competing `3 km` pipeline absorption audit, and private account-scoped comparable storage.
   - **3. Live RBA / BBSY Forward Curve & 8-Desk AU Credit Matcher (`creditMarket.ts`, `/api/rba-curve`):** Fetches official RBA `F1.1` Cash Rate & 90-day BBSY, simulates 36-month floating carry across Base / `+100bps Hawkish` / `-75bps Dovish` regimes, and scores **8 Australian institutional credit desks** (*Big 4 Resi*, *Big 4 Commercial*, *Tier-2 Bank*, *Private Credit Stretch*, *Fast-Track Low Pre-Sale*, *Senior + Mezzanine 80% LTC*, *BTR Construction-to-Perm*, *Land Bridge*) with 1-click term-sheet application.
   - **4. Multi-Deal Portfolio Capital Allocation Optimizer (`portfolioAllocator.ts`):** Combinatorial optimizer across saved private deals under a shared House Equity Pool, single-state concentration cap, and optional staggered launch capital recycling — outputting monthly aggregate equity headroom S-curves and optimal `FUND / STAGGER / PASS` slates.
   - **5. Closed-Loop Post-Mortem Calibration (`postMortemEngine.ts`, `enterpriseIntelStore.ts`, `002_feasolab_v2_enterprise.sql`):** Private actuals-vs-feaso completed project vault (Supabase RLS `auth.uid() = user_id` + salted IndexedDB) computing empirical firm overrun/slippage/sales variance and injecting firm-calibrated contingency + Monte Carlo volatility bands in 1 click.
-- **Palantir-Grade Decision Intelligence & AI Command Rail (`src/engine/palantirIntel.ts`, `src/components/IntelligenceDrawer.tsx`, `⌘K`)**
+- **Decision Intelligence & AI Command Rail (`src/engine/palantirIntel.ts`, `src/components/IntelligenceDrawer.tsx`, `⌘K`)**
   - **Institutional Conviction Index (`0–100`, `AAA`–`CCC`):** Live 5-dimension deterministic deal grading (`COMMIT` / `RESTRUCTURE` / `PASS / RE-BID`) pinned in the top bar and KPI strip.
   - **Compound Multi-Lever Optimal Blueprint:** Chains physical Basement-Cliff Mix + Margin Scheme + 12-Month Put & Call + RLV Re-Bid + Credit Mandate Alignment in sequence with 1-click Execute or Clone to Arena.
   - **Deal Kill-Chain & Causal RLV Attribution Bridge:** Ranked existential threats with dollar exposure + 1-click remediation fixes, alongside a causal GRV → Costs → Taxes → Carry → RLV dollar waterfall.
   - **Multi-Variable AI Stress Console & Zero-Fluff IC Brief:** Natural-language compound stress tests (`+10% build, -5% sales, +150bps rate`) and 1-click Investment Committee executive brief copy.
 - **48 Calibrated Australian Templates (`src/engine/presets.ts`) & Quick / Pro Terminal Mode**
   - Cascading **State (`NSW`..`NT`) → Focus (`Apartments`, `Townhouses`, `Land Subdivision`, `Build-to-Rent`, `Mixed-Use`, `Commercial / Industrial`)** selector calibrated to regional land prices, QS build rates, statutory levies, and exit yields.
-  - **Pro Terminal Mode** unlocks live above-the-fold Unit Economics telemetry (`Land/unit`, `TDC/m² GFA`, `GRV/m² NSA`, `Delay Burn $/day`), inline Multi-Stage Delivery scheduling, custom Duty/Levy overrides, JV Promote Waterfall controls, editable Lender Mandate caps, and expanded institutional scenario metrics.
-- **Zero-Entry Structured AI Document Ingestion (`src/engines/ingest/documentParser.ts`, `api/ai-extract.ts`)**
+  - **Pro Terminal Mode** displays live above-the-fold Unit Economics telemetry (`Land/unit`, `TDC/m² GFA`, `GRV/m² NSA`, `Delay Burn $/day`), inline Multi-Stage Delivery scheduling, custom Duty/Levy overrides, JV Promote Waterfall controls, editable Lender Mandate caps, and expanded institutional scenario metrics.
+- **Zero-Entry Structured AI Document Extraction (`src/engines/ingest/documentParser.ts`, `api/ai-extract.ts`)**
   - Drop Information Memorandums (IM), Contracts of Sale, QS Cost Plans, Planning Reports, or Sales Price Lists (`.pdf`, `.xlsx`, `.xls`, `.csv`, `.docx`, `.json`, max `25 MB`), or trigger the 1-click **Test Sample IM / QS** extractor.
   - Extracts assumptions, GST Margin Scheme / Put & Call clauses, and DD red flags (contamination, heritage, easements, flood) into a **Cited Diff Table** with verbatim page/row proof excerpts and Accept/Reject controls.
 - **Vendor Indifference Curve — Live Negotiation Table (`src/engine/vendorNegotiation.ts`)**
@@ -59,7 +63,7 @@ Configure these Environment Variables in your Vercel project settings (see `.env
 | `AI_MODEL` | Server Only (`/api/ai-deal-desk`, `/api/ai-extract`) | Optional | Custom model override (e.g., `gpt-4o-mini` or `gemini-2.0-flash`). |
 | `VITE_ALLOWED_ORIGIN_REGEX` | Client | Optional | Custom allowed host regex when embedded in a custom `devaware-os` deployment. |
 
-> If optional Supabase or LLM keys are omitted, Feaso Lab. DA runs cleanly with its per-account salted persistent IndexedDB vault and 100% deterministic financial and Deal Desk solvers.
+> If optional Supabase or LLM keys are omitted, Feaso.lab runs locally with its persistent browser workspace, per-account salted IndexedDB vault, and 100% deterministic financial and Deal Desk solvers.
 
 ## Verification & Build Commands
 

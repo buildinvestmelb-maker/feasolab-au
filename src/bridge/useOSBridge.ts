@@ -25,6 +25,7 @@ export interface UseFeasoBridgeParams {
   rlvAud: number;
   onInboundProject: (project: SiteProject, sourceAppId?: string) => void;
   onBridgeModeChange: (embedded: boolean) => void;
+  onThemeChange?: (theme: 'dark' | 'light') => void;
 }
 
 export function useOSBridge({
@@ -33,6 +34,7 @@ export function useOSBridge({
   rlvAud,
   onInboundProject,
   onBridgeModeChange,
+  onThemeChange,
 }: UseFeasoBridgeParams) {
   const hostOriginRef = useRef<string>('*');
   const lastPatchHashRef = useRef<string>('');
@@ -64,8 +66,13 @@ export function useOSBridge({
         hostOriginRef.current = event.origin;
       }
       const msg = event.data;
-      if (msg.type === 'OS_INIT' && msg.project) {
-        onInboundProject(msg.project, 'devaware-os');
+      if (msg.type === 'OS_INIT') {
+        if (msg.theme === 'dark' || msg.theme === 'light') {
+          onThemeChange?.(msg.theme);
+        }
+        if (msg.project) {
+          onInboundProject(msg.project, 'devaware-os');
+        }
       } else if (msg.type === 'OS_PROJECT_SYNC') {
         if (msg.sourceAppId !== APP_ID && msg.sourceAppId !== 'feaso-os' && msg.project) {
           onInboundProject(msg.project, msg.sourceAppId);
@@ -81,7 +88,7 @@ export function useOSBridge({
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('message', onMessage);
     };
-  }, [onBridgeModeChange, onInboundProject, postToParent]);
+  }, [onBridgeModeChange, onInboundProject, onThemeChange, postToParent]);
 
   // Debounced outbound PROJECT_PATCH pushing live feasibility truth back to devaware-os
   useEffect(() => {

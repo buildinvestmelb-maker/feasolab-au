@@ -6,7 +6,7 @@ import {
   CopyPlus,
   Send,
   ShieldAlert,
-  Sparkles,
+  Terminal,
   X,
   Zap,
 } from 'lucide-react';
@@ -93,7 +93,7 @@ export function IntelligenceDrawer({ open, onClose, onNotice }: IntelligenceDraw
       <aside className="drawer" style={{ width: 520 }} onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <h2 className="panel-title">
-            <Sparkles size={15} color="var(--amber)" />
+            <Terminal size={15} color="var(--amber)" />
             Decision Intelligence &amp; AI Desk
           </h2>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -201,7 +201,7 @@ export function IntelligenceDrawer({ open, onClose, onNotice }: IntelligenceDraw
                       style={{
                         height: 4,
                         background: 'var(--surface-3)',
-                        borderRadius: 2,
+                        borderRadius: 0,
                         overflow: 'hidden',
                       }}
                     >
@@ -491,7 +491,7 @@ export function IntelligenceDrawer({ open, onClose, onNotice }: IntelligenceDraw
                       padding: '8px 10px',
                       background: 'var(--surface)',
                       border: '1px solid var(--border)',
-                      borderRadius: 4,
+                      borderRadius: 0,
                       lineHeight: 1.5,
                     }}
                   >

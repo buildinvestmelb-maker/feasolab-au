@@ -50,7 +50,7 @@ export function EnterpriseIntelView({
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <span className="badge badge-amber">PALANTIR ENTERPRISE LAYER B</span>
+            <span className="badge badge-amber">Enterprise Intelligence · Layer B</span>
             {SUB_TABS.map((t) => {
               const Icon = t.icon;
               const active = subTab === t.id;

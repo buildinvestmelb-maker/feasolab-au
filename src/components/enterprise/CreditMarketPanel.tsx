@@ -122,27 +122,35 @@ export function CreditMarketPanel({ onNotice }: CreditMarketPanelProps) {
           <div style={{ width: '100%', height: 220 }}>
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={rbaMacro.curve} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
-                <XAxis dataKey="label" tick={{ fill: '#94a3b8', fontSize: 11 }} />
+                <CartesianGrid stroke="var(--rule)" strokeDasharray="3 3" />
+                <XAxis
+                  dataKey="label"
+                  stroke="var(--rule-2)"
+                  tick={{ fill: 'var(--muted)', fontSize: 11, fontFamily: 'var(--mono)' }}
+                />
                 <YAxis
                   domain={['auto', 'auto']}
-                  tick={{ fill: '#94a3b8', fontSize: 11 }}
+                  stroke="var(--rule-2)"
+                  tick={{ fill: 'var(--muted)', fontSize: 11, fontFamily: 'var(--mono)' }}
                   tickFormatter={(v: number) => `${v.toFixed(1)}%`}
                 />
                 <Tooltip
                   contentStyle={{
-                    background: '#10141b',
-                    border: '1px solid #344156',
-                    borderRadius: 4,
+                    background: 'var(--surface)',
+                    border: '1px solid var(--border-strong)',
+                    borderRadius: 0,
                     fontSize: 12,
-                    color: '#f1f5f9',
+                    color: 'var(--fg)',
+                    fontFamily: 'var(--mono)',
                   }}
+                  labelStyle={{ color: 'var(--muted)' }}
+                  itemStyle={{ color: 'var(--fg)' }}
                   formatter={(v: unknown) => [`${Number(v).toFixed(2)}%`, '']}
                 />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Line type="monotone" dataKey="hawkishBbsyPct" stroke="#ef4444" strokeWidth={2} name="+100bps Hawkish" isAnimationActive={false} />
-                <Line type="monotone" dataKey="baseBbsyPct" stroke="#e09f3e" strokeWidth={2.4} name="Forward Base BBSY" isAnimationActive={false} />
-                <Line type="monotone" dataKey="dovishBbsyPct" stroke="#10b981" strokeWidth={2} name="-75bps Dovish" isAnimationActive={false} />
+                <Legend wrapperStyle={{ fontSize: 11, fontFamily: 'var(--mono)', color: 'var(--muted)' }} />
+                <Line type="monotone" dataKey="hawkishBbsyPct" stroke="var(--danger)" strokeWidth={2} name="+100bps Hawkish" isAnimationActive={false} />
+                <Line type="monotone" dataKey="baseBbsyPct" stroke="var(--amber)" strokeWidth={2.4} name="Forward Base BBSY" isAnimationActive={false} />
+                <Line type="monotone" dataKey="dovishBbsyPct" stroke="var(--ok)" strokeWidth={2} name="-75bps Dovish" isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>

@@ -195,34 +195,42 @@ export function PortfolioAllocatorPanel({
           <div style={{ width: '100%', height: 230 }}>
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={chartData} margin={{ top: 10, right: 24, left: 0, bottom: 0 }}>
-                <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
-                <XAxis dataKey="label" tick={{ fill: '#94a3b8', fontSize: 11 }} />
+                <CartesianGrid stroke="var(--rule)" strokeDasharray="3 3" />
+                <XAxis
+                  dataKey="label"
+                  stroke="var(--rule-2)"
+                  tick={{ fill: 'var(--muted)', fontSize: 11, fontFamily: 'var(--mono)' }}
+                />
                 <YAxis
-                  tick={{ fill: '#94a3b8', fontSize: 11 }}
+                  stroke="var(--rule-2)"
+                  tick={{ fill: 'var(--muted)', fontSize: 11, fontFamily: 'var(--mono)' }}
                   tickFormatter={(v: number) => `$${v.toFixed(0)}M`}
                 />
                 <Tooltip
                   contentStyle={{
-                    background: '#10141b',
-                    border: '1px solid #344156',
-                    borderRadius: 4,
+                    background: 'var(--surface)',
+                    border: '1px solid var(--border-strong)',
+                    borderRadius: 0,
                     fontSize: 12,
-                    color: '#f1f5f9',
+                    color: 'var(--fg)',
+                    fontFamily: 'var(--mono)',
                   }}
+                  labelStyle={{ color: 'var(--muted)' }}
+                  itemStyle={{ color: 'var(--fg)' }}
                   formatter={(v: unknown) => [`$${Number(v).toFixed(2)}M`, '']}
                 />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Legend wrapperStyle={{ fontSize: 11, fontFamily: 'var(--mono)', color: 'var(--muted)' }} />
                 <ReferenceLine
                   y={Number((equityPoolAud / 1_000_000).toFixed(2))}
-                  stroke="#ef4444"
+                  stroke="var(--danger)"
                   strokeDasharray="4 4"
-                  label={{ value: 'Equity Cap', fill: '#ef4444', fontSize: 11, position: 'insideTopRight' }}
+                  label={{ value: 'Equity Cap', fill: 'var(--danger)', fontSize: 11, position: 'insideTopRight' }}
                 />
                 <Area
                   type="monotone"
                   dataKey="EquityDeployedM"
-                  fill="rgba(224, 159, 62, 0.25)"
-                  stroke="#e09f3e"
+                  fill="var(--amber-dim)"
+                  stroke="var(--amber)"
                   strokeWidth={2.2}
                   name="Aggregate House Equity ($M)"
                   isAnimationActive={false}
@@ -230,7 +238,7 @@ export function PortfolioAllocatorPanel({
                 <Line
                   type="monotone"
                   dataKey="DebtM"
-                  stroke="#38bdf8"
+                  stroke="var(--fg)"
                   strokeWidth={1.8}
                   dot={false}
                   name="Aggregate Senior Debt ($M)"

@@ -64,30 +64,38 @@ export function CashflowTaxView() {
         <div style={{ width: '100%', height: 270 }}>
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-              <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
-              <XAxis dataKey="label" tick={{ fill: '#94a3b8', fontSize: 11 }} />
+              <CartesianGrid stroke="var(--rule)" strokeDasharray="3 3" />
+              <XAxis
+                dataKey="label"
+                stroke="var(--rule-2)"
+                tick={{ fill: 'var(--muted)', fontSize: 11, fontFamily: 'var(--mono)' }}
+              />
               <YAxis
-                tick={{ fill: '#94a3b8', fontSize: 11 }}
+                stroke="var(--rule-2)"
+                tick={{ fill: 'var(--muted)', fontSize: 11, fontFamily: 'var(--mono)' }}
                 tickFormatter={(v: number) => `$${(v / 1000).toFixed(1)}M`}
               />
               <Tooltip
                 contentStyle={{
-                  background: '#10141b',
-                  border: '1px solid #344156',
-                  borderRadius: 4,
+                  background: 'var(--surface)',
+                  border: '1px solid var(--border-strong)',
+                  borderRadius: 0,
                   fontSize: 12,
-                  color: '#f1f5f9',
+                  color: 'var(--fg)',
+                  fontFamily: 'var(--mono)',
                 }}
+                labelStyle={{ color: 'var(--muted)' }}
+                itemStyle={{ color: 'var(--fg)' }}
                 formatter={(val: unknown) => [`$${Number(val).toLocaleString('en-AU')}k`, '']}
               />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey="Outflows" fill="#475569" name="Monthly Outflows ($k)" isAnimationActive={false} />
-              <Bar dataKey="Inflows" fill="#10b981" name="Gross Inflows ($k)" isAnimationActive={false} />
+              <Legend wrapperStyle={{ fontSize: 11, fontFamily: 'var(--mono)', color: 'var(--muted)' }} />
+              <Bar dataKey="Outflows" fill="var(--ink-3)" name="Monthly Outflows ($k)" isAnimationActive={false} />
+              <Bar dataKey="Inflows" fill="var(--ok)" name="Gross Inflows ($k)" isAnimationActive={false} />
               <Area
                 type="monotone"
                 dataKey="DebtBal"
-                fill="rgba(224, 159, 62, 0.18)"
-                stroke="#e09f3e"
+                fill="var(--amber-dim)"
+                stroke="var(--amber)"
                 strokeWidth={2}
                 name="Total Debt Balance ($k)"
                 isAnimationActive={false}
@@ -95,7 +103,7 @@ export function CashflowTaxView() {
               <Line
                 type="monotone"
                 dataKey="CumEquity"
-                stroke="#38bdf8"
+                stroke="var(--fg)"
                 strokeWidth={2}
                 dot={false}
                 name="Cumulative Equity CF ($k)"
