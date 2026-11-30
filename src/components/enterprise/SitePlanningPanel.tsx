@@ -135,7 +135,7 @@ export function SitePlanningPanel({ onOpenCompanion, onNotice }: SitePlanningPan
               className="btn btn-sm"
               onClick={() => onOpenCompanion('cutsheet-au')}
             >
-              Open Map Lab
+              Open CutSheet.lab
             </button>
           </div>
         </div>

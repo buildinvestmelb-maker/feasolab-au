@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Check, Database, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Check, Database, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
 import type { FeasoUserSession } from '../../data/cloudDealStore';
 import {
   deleteUserPostMortem,
@@ -154,7 +154,7 @@ export function PostMortemPanel({ session, onNotice }: PostMortemPanelProps) {
                 );
               }}
             >
-              <Sparkles size={12} /> Calibrate Model &amp; Monte Carlo
+              <SlidersHorizontal size={12} /> Calibrate Model &amp; Monte Carlo
             </button>
           </div>
         </div>

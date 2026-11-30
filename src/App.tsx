@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Cloud,
   Download,
   FolderOpen,
   LogOut,
-  Moon,
   Redo2,
   Save,
-  Sparkles,
-  Sun,
+  Terminal,
   Undo2,
+  User,
 } from 'lucide-react';
 import { useOSBridge } from './bridge/useOSBridge';
 import { AuthScreen } from './components/AuthScreen';
@@ -22,9 +22,10 @@ import { ReverseSolveView } from './components/ReverseSolveView';
 import { ScenarioDeskView } from './components/ScenarioDeskView';
 import {
   deleteUserDeal,
+  getOrCreateLocalGuestSession,
   getPrivateDealById,
   listUserDeals,
-  loadActiveSession,
+  loadOrCreateActiveSession,
   saveUserDealIdempotent,
   signOutUser,
   type FeasoUserSession,
@@ -35,6 +36,7 @@ import {
 } from './data/enterpriseIntelStore';
 import {
   AUSTRALIAN_STATE_LIST,
+  createVicApartmentsPreset,
   validateDealNameInput,
   validateFeasibilityInputs,
 } from './engine';
@@ -48,7 +50,12 @@ import {
   COMMERCIAL_DISCLAIMER,
   downloadCreditPackPdf,
 } from './engines/export/pdfPack';
-import { useFeasoStore, type WorkspaceTab } from './store/useFeasoStore';
+import {
+  clearPersistedDraft,
+  savePersistedDraft,
+  useFeasoStore,
+  type WorkspaceTab,
+} from './store/useFeasoStore';
 import { formatAudCompact, formatPct, formatSignedAud } from './utils/format';
 
 const TABS: Array<{ id: WorkspaceTab; code: string; label: string }> = [
@@ -112,7 +119,8 @@ function updateBrowserUrl(params: { dealId?: string; tab?: WorkspaceTab }, push 
 }
 
 export function App() {
-  const [session, setSession] = useState<FeasoUserSession | null>(() => loadActiveSession());
+  const [session, setSession] = useState<FeasoUserSession>(() => loadOrCreateActiveSession());
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [blockedNotice, setBlockedNotice] = useState<string | null>(null);
   const [savedDeals, setSavedDeals] = useState<SavedDealRecord[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -145,8 +153,10 @@ export function App() {
 
   const setTabStore = useFeasoStore((s) => s.setTab);
   const setDensity = useFeasoStore((s) => s.setDensity);
+  const setTheme = useFeasoStore((s) => s.setTheme);
   const toggleTheme = useFeasoStore((s) => s.toggleTheme);
   const updateInputs = useFeasoStore((s) => s.updateInputs);
+  const loadPreset = useFeasoStore((s) => s.loadPreset);
   const loadSavedDeal = useFeasoStore((s) => s.loadSavedDeal);
   const setDealId = useFeasoStore((s) => s.setDealId);
   const undo = useFeasoStore((s) => s.undo);
@@ -168,6 +178,60 @@ export function App() {
     }
   }, [dealId, revision]);
 
+  // Debounced auto-save of the active draft to localStorage so edits survive hard refreshes immediately
+  const draftStateRef = useRef({
+    ownerId: session.userId,
+    dealId,
+    activeScenarioId,
+    scenarios,
+    density,
+  });
+  draftStateRef.current = {
+    ownerId: session.userId,
+    dealId,
+    activeScenarioId,
+    scenarios,
+    density,
+  };
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const current = draftStateRef.current;
+      savePersistedDraft(current.ownerId, {
+        dealId: current.dealId,
+        activeScenarioId: current.activeScenarioId,
+        scenarios: current.scenarios,
+        density: current.density,
+      });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [session.userId, revision, dealId, activeScenarioId, scenarios, density]);
+
+  useEffect(() => {
+    const flushDraft = () => {
+      const current = draftStateRef.current;
+      savePersistedDraft(current.ownerId, {
+        dealId: current.dealId,
+        activeScenarioId: current.activeScenarioId,
+        scenarios: current.scenarios,
+        density: current.density,
+      });
+    };
+    window.addEventListener('pagehide', flushDraft);
+    window.addEventListener('beforeunload', flushDraft);
+    return () => {
+      window.removeEventListener('pagehide', flushDraft);
+      window.removeEventListener('beforeunload', flushDraft);
+    };
+  }, []);
+
+  const handleBridgeTheme = useCallback(
+    (nextTheme: 'dark' | 'light') => {
+      setTheme(nextTheme, true);
+    },
+    [setTheme],
+  );
+
   // Wire @devaware/os-bridge
   const { openCompanionApp } = useOSBridge({
     inputs,
@@ -175,6 +239,7 @@ export function App() {
     rlvAud: derived.reverseSolve.rlv.rlvAud,
     onInboundProject: applyEcosystemSync,
     onBridgeModeChange: setEmbeddedInOS,
+    onThemeChange: handleBridgeTheme,
   });
 
   // Keyboard shortcut: Cmd/Ctrl + K opens Decision Intelligence & AI Command Rail
@@ -210,7 +275,7 @@ export function App() {
     [setTabStore],
   );
 
-  // Load user's private deals & enforce Strict Private Data Wall on direct ?deal= links
+  // Load workspace's deals & enforce Strict Private Data Wall on direct ?deal= links
   const refreshUserDeals = useCallback(
     async (activeSession: FeasoUserSession) => {
       setHistoryLoading(true);
@@ -234,10 +299,11 @@ export function App() {
           } else {
             // Strict Private Data Wall: strip foreign/unknown ID from URL and refuse access
             updateBrowserUrl({ dealId: '' }, false);
-            showNotice(
-              'That private deal link is restricted or belongs to another account. Showing your own workspace.',
-              'warn',
-            );
+            const msg = activeSession.isGuest
+              ? 'That private deal link belongs to a signed-in account. Sign in via Cloud Sync to open it, or continue in your local workspace.'
+              : 'That private deal link is restricted or belongs to another account. Showing your own workspace.';
+            setBlockedNotice(activeSession.isGuest ? msg : null);
+            showNotice(msg, 'warn');
           }
         }
       } catch (err) {
@@ -254,18 +320,26 @@ export function App() {
   );
 
   useEffect(() => {
-    if (!session) {
-      if (getUrlDealParam()) {
-        setBlockedNotice('Sign in with the owning account to open a private feasibility link.');
-      }
-      return;
-    }
     void refreshUserDeals(session);
   }, [session, refreshUserDeals]);
 
+  const handleSignOutToGuest = useCallback(() => {
+    signOutUser();
+    clearPrivateEnterpriseData();
+    clearPersistedDraft();
+    loadPreset(createVicApartmentsPreset());
+    const guestSession = getOrCreateLocalGuestSession();
+    setBlockedNotice(null);
+    setSavedDeals([]);
+    setDealId('');
+    updateBrowserUrl({ dealId: '' }, false);
+    setSession(guestSession);
+    showNotice('Signed out. Returned to Local Workspace.', 'ok');
+  }, [clearPrivateEnterpriseData, loadPreset, setDealId, showNotice]);
+
   // Strict single-execution idempotent Save Feasibility handler
   const handleSaveDeal = async () => {
-    if (!session || savingLockRef.current || isSaving) return;
+    if (savingLockRef.current || isSaving) return;
 
     const dealNameErr = validateDealNameInput(inputs.projectName);
     if (dealNameErr) {
@@ -314,7 +388,12 @@ export function App() {
       updateBrowserUrl({ dealId: saved.id, tab: activeTab }, false);
       const updatedList = await listUserDeals(session);
       setSavedDeals(updatedList);
-      showNotice(`Saved "${saved.name}" to your private deal vault.`, 'ok');
+      showNotice(
+        session.isGuest
+          ? `Saved "${saved.name}" to Local Workspace.`
+          : `Saved "${saved.name}" to your private deal vault.`,
+        'ok',
+      );
     } catch (err) {
       showNotice(
         err instanceof Error
@@ -329,7 +408,6 @@ export function App() {
   };
 
   const handleDeleteDeal = async (targetId: string) => {
-    if (!session) return;
     try {
       await deleteUserDeal(session, targetId);
       const list = await listUserDeals(session);
@@ -338,7 +416,7 @@ export function App() {
         setDealId('');
         updateBrowserUrl({ dealId: '' }, false);
       }
-      showNotice('Removed feasibility from your private vault.', 'ok');
+      showNotice('Removed feasibility from your deal vault.', 'ok');
     } catch (err) {
       showNotice(
         err instanceof Error ? err.message : 'Could not delete feasibility.',
@@ -351,7 +429,12 @@ export function App() {
     const url = new URL(window.location.href);
     url.searchParams.set('deal', targetId);
     void navigator.clipboard?.writeText(url.toString());
-    showNotice('Copied private deal link (restricted to your account only).', 'ok');
+    showNotice(
+      session.isGuest
+        ? 'Copied local deal link (accessible on this browser workspace).'
+        : 'Copied private deal link (restricted to your account only).',
+      'ok',
+    );
   };
 
   const handleExport = async (kind: 'pdf' | 'xlsx' | 'csv' | 'json') => {
@@ -394,18 +477,6 @@ export function App() {
     }
   };
 
-  if (!session) {
-    return (
-      <AuthScreen
-        blockedNotice={blockedNotice}
-        onAuthenticated={(newSession) => {
-          setBlockedNotice(null);
-          setSession(newSession);
-        }}
-      />
-    );
-  }
-
   const cf = derived.cashflow;
   const rlv = derived.reverseSolve.rlv;
   const audit = derived.lenderAudit;
@@ -415,13 +486,31 @@ export function App() {
       {/* Compact Top Command Bar */}
       <header className="topbar">
         <div className="topbar-left">
-          <div className="brand-lockup" style={{ marginRight: 6 }}>
-            <svg className="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-              <rect width="32" height="32" rx="4" fill="#151b24" />
-              <rect x="6" y="7" width="20" height="3" fill="#e09f3e" />
-              <path d="M7 23L16 14L25 23" stroke="currentColor" strokeWidth="2.6" strokeLinecap="square" />
+          <div className="brand-lockup">
+            <svg
+              className="brand-mark"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="butt"
+              strokeLinejoin="miter"
+              aria-hidden="true"
+            >
+              <path d="M2.5 8H21.5" />
+              <path d="M5.8 19.9L12 8.25L18.2 19.9" />
             </svg>
-            <span className="brand-title">Feaso Lab. DA</span>
+            <div className="brand-stack">
+              <span className="brand-title">Feaso.lab</span>
+              <a
+                className="brand-parent-link"
+                href="https://development-awareness-website.vercel.app"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Development Awareness. Lab
+              </a>
+            </div>
           </div>
 
           <input
@@ -497,7 +586,7 @@ export function App() {
               className={density === 'quick' ? 'active' : ''}
               onClick={() => {
                 setDensity('quick');
-                showNotice('Quick Mode — streamlined essential underwriting controls.', 'ok');
+                showNotice('Quick Mode — essential underwriting controls.', 'ok');
               }}
             >
               Quick
@@ -509,7 +598,7 @@ export function App() {
               onClick={() => {
                 setDensity('pro');
                 showNotice(
-                  'Pro Terminal — unlocked unit economics telemetry, multi-stage editor, statutory overrides, JV promote & lender caps.',
+                  'Pro Terminal — active unit economics telemetry, multi-stage editor, statutory overrides, JV promote and lender caps.',
                   'ok',
                 );
               }}
@@ -526,7 +615,7 @@ export function App() {
             onClick={() => setIntelOpen(true)}
             title="Decision Intelligence, Kill-Chain & AI Command Desk (⌘K / Ctrl+K)"
           >
-            <Sparkles size={14} color="var(--amber)" />
+            <Terminal size={14} color="var(--amber)" />
             <span>AI Intel</span>
             <span className="badge badge-amber">{derived.intel.conviction.overall}</span>
           </button>
@@ -626,32 +715,57 @@ export function App() {
             Deals ({savedDeals.length})
           </button>
 
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={toggleTheme}
-            aria-label="Toggle theme"
-            title="Switch Dark / Paper theme"
-          >
-            {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
-          </button>
+          {session.isGuest ? (
+            <button
+              id="cloud-sync-btn"
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setAuthModalOpen(true)}
+              title="Optional Cloud Sync and multi-device account sign-in"
+            >
+              <Cloud size={14} />
+              <span>Cloud Sync</span>
+            </button>
+          ) : (
+            <>
+              <button
+                id="account-btn"
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setAuthModalOpen(true)}
+                title={`Signed in as ${session.email}`}
+              >
+                <User size={14} />
+                <span className="mono" style={{ fontSize: 11 }}>
+                  {session.displayName.split(' ')[0]}
+                </span>
+              </button>
+              <button
+                id="signout-btn"
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={handleSignOutToGuest}
+                aria-label="Sign out"
+                title="Sign out to Local Workspace"
+              >
+                <LogOut size={14} />
+              </button>
+            </>
+          )}
 
           <button
-            id="signout-btn"
+            id="theme-btn"
             type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => {
-              signOutUser();
-              clearPrivateEnterpriseData();
-              setSession(null);
-              setSavedDeals([]);
-              setDealId('');
-              updateBrowserUrl({ dealId: '' }, false);
-            }}
-            title={`Signed in as ${session.email}`}
+            className="theme-toggle-btn"
+            data-mode={theme}
+            onClick={toggleTheme}
+            aria-label="Switch theme"
+            title={theme === 'dark' ? 'Switch to light (paper) theme' : 'Switch to dark theme'}
           >
-            <LogOut size={14} />
-            <span className="mono" style={{ fontSize: 11 }}>{session.displayName.split(' ')[0]}</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              <path className="half" d="M12 4.5a7.5 7.5 0 0 1 0 15Z" fill="currentColor" />
+            </svg>
           </button>
         </div>
       </header>
@@ -752,7 +866,7 @@ export function App() {
         </div>
       </section>
 
-      {/* Lean 5-View Progressive Navigation Strip */}
+      {/* Lean 6-View Progressive Navigation Strip */}
       <nav className="nav-strip" aria-label="Feasibility Workspace Views">
         <div className="nav-tabs" role="tablist">
           {TABS.map((t) => (
@@ -835,8 +949,22 @@ export function App() {
 
       <footer className="disclaimer-bar">
         <span>{COMMERCIAL_DISCLAIMER}</span>
-        <span className="mono">Feaso Lab. DA · Deterministic AU Engine</span>
+        <span className="mono">Feaso.lab · Development Awareness. Lab · Deterministic AU Engine</span>
       </footer>
+
+      <AuthScreen
+        open={authModalOpen}
+        session={session}
+        blockedNotice={blockedNotice}
+        onClose={() => setAuthModalOpen(false)}
+        onAuthenticated={(newSession) => {
+          setBlockedNotice(null);
+          setAuthModalOpen(false);
+          setSession(newSession);
+          showNotice(`Signed in as ${newSession.displayName}.`, 'ok');
+        }}
+        onSignOut={handleSignOutToGuest}
+      />
 
       <DealHistoryDrawer
         open={historyOpen}

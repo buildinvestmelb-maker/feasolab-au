@@ -73,7 +73,7 @@ export function downloadMonthlyCashflowCsv(
 ): void {
   const csv = buildMonthlyCashflowCsv(result);
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-  const safeName = inputs.projectName.replace(/[^a-zA-Z0-9-_]+/g, '_').slice(0, 60) || 'feasolab';
+  const safeName = inputs.projectName.replace(/[^a-zA-Z0-9-_]+/g, '_').slice(0, 60) || 'feaso_lab';
   triggerBlobDownload(blob, `${safeName}_Monthly_Cashflow.csv`);
 }
 
@@ -114,6 +114,6 @@ export function downloadSiteProjectJson(
   const blob = new Blob([JSON.stringify(payload, null, 2)], {
     type: 'application/json;charset=utf-8',
   });
-  const safeName = inputs.projectName.replace(/[^a-zA-Z0-9-_]+/g, '_').slice(0, 60) || 'feasolab';
+  const safeName = inputs.projectName.replace(/[^a-zA-Z0-9-_]+/g, '_').slice(0, 60) || 'feaso_lab';
   triggerBlobDownload(blob, `${safeName}_SiteProject.json`);
 }

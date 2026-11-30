@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { SiteProject } from '../bridge/types';
+import { loadOrCreateActiveSession } from '../data/cloudDealStore';
 import {
   buildDefaultRbaMacroSnapshot,
   buildSensitivityMatrix,
@@ -50,6 +51,19 @@ export type EnterpriseSubTab = 'site' | 'market' | 'credit' | 'portfolio' | 'pos
 export type InputDensity = 'quick' | 'pro';
 export type ThemeMode = 'dark' | 'light';
 
+export const THEME_STORAGE_KEY = 'da-f-theme';
+export const DRAFT_STORAGE_KEY = 'feasolab_draft_v1';
+
+export interface PersistedDraftRecord {
+  version: 1;
+  ownerId: string;
+  savedAt: string;
+  dealId: string;
+  activeScenarioId: string;
+  scenarios: DealScenario[];
+  density?: InputDensity;
+}
+
 interface DerivedModel {
   cashflow: CashflowResult;
   reverseSolve: ReverseSolveSuite;
@@ -67,6 +81,127 @@ interface DerivedModel {
 
 function deepClone<T>(obj: T): T {
   return JSON.parse(JSON.stringify(obj)) as T;
+}
+
+function resolveInitialTheme(): ThemeMode {
+  if (typeof window === 'undefined') return 'dark';
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'light' || saved === 'dark') {
+      document.documentElement.setAttribute('data-theme', saved);
+      return saved;
+    }
+    const attr = document.documentElement.getAttribute('data-theme');
+    if (attr === 'light' || attr === 'dark') return attr;
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+      document.documentElement.setAttribute('data-theme', 'light');
+      return 'light';
+    }
+  } catch {
+    // Fall back to dark default
+  }
+  return 'dark';
+}
+
+function applyThemeToDom(theme: ThemeMode, persist = true): void {
+  if (typeof document !== 'undefined') {
+    document.documentElement.setAttribute('data-theme', theme);
+  }
+  if (persist && typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Safe no-op if storage unavailable
+    }
+  }
+}
+
+function isValidDraftInputs(candidate: unknown): candidate is FeasibilityInputs {
+  if (!candidate || typeof candidate !== 'object') return false;
+  const obj = candidate as Partial<FeasibilityInputs>;
+  return (
+    typeof obj.projectName === 'string' &&
+    typeof obj.state === 'string' &&
+    typeof obj.assetClass === 'string' &&
+    typeof obj.exitMode === 'string' &&
+    typeof obj.landPriceAud === 'number' &&
+    Array.isArray(obj.stages) &&
+    obj.stages.length > 0 &&
+    Boolean(obj.capitalStack) &&
+    Boolean(obj.btr) &&
+    Boolean(obj.earthworks) &&
+    Boolean(obj.environment) &&
+    Boolean(obj.lenderMandate) &&
+    Boolean(obj.monteCarlo) &&
+    Boolean(obj.syncLocks) &&
+    Array.isArray(obj.provenance)
+  );
+}
+
+export function loadPersistedDraft(ownerId: string): PersistedDraftRecord | null {
+  if (typeof window === 'undefined' || !ownerId) return null;
+  try {
+    const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedDraftRecord>;
+    if (parsed.version !== 1) return null;
+    if (parsed.ownerId && parsed.ownerId !== ownerId) return null;
+    if (!Array.isArray(parsed.scenarios) || parsed.scenarios.length === 0) return null;
+    if (!parsed.scenarios.every((sc) => sc && typeof sc.id === 'string' && isValidDraftInputs(sc.inputs))) {
+      return null;
+    }
+    const activeId =
+      typeof parsed.activeScenarioId === 'string' &&
+      parsed.scenarios.some((sc) => sc.id === parsed.activeScenarioId)
+        ? parsed.activeScenarioId
+        : parsed.scenarios[0].id;
+    return {
+      version: 1,
+      ownerId: parsed.ownerId || ownerId,
+      savedAt: typeof parsed.savedAt === 'string' ? parsed.savedAt : new Date().toISOString(),
+      dealId: typeof parsed.dealId === 'string' ? parsed.dealId : '',
+      activeScenarioId: activeId,
+      scenarios: parsed.scenarios,
+      density: parsed.density === 'pro' ? 'pro' : 'quick',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function savePersistedDraft(
+  ownerId: string,
+  payload: {
+    dealId: string;
+    activeScenarioId: string;
+    scenarios: DealScenario[];
+    density: InputDensity;
+  },
+): void {
+  if (typeof window === 'undefined' || !ownerId) return;
+  try {
+    const record: PersistedDraftRecord = {
+      version: 1,
+      ownerId,
+      savedAt: new Date().toISOString(),
+      dealId: payload.dealId,
+      activeScenarioId: payload.activeScenarioId,
+      scenarios: payload.scenarios,
+      density: payload.density,
+    };
+    window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(record));
+  } catch {
+    // Ignore storage quota or private browsing errors gracefully
+  }
+}
+
+export function clearPersistedDraft(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+  } catch {
+    // Safe no-op
+  }
 }
 
 function computeDerived(
@@ -139,7 +274,7 @@ export interface FeasoStoreState {
   embeddedInOS: boolean;
   lastSyncedApp: string | null;
 
-  // Enterprise Palantir v2 Layer B state
+  // Enterprise Intelligence · Layer B state
   rbaMacro: RbaMacroSnapshot;
   liveAbsTelemetry: {
     state: string;
@@ -156,6 +291,7 @@ export interface FeasoStoreState {
   setTab: (tab: WorkspaceTab) => void;
   setEnterpriseSubTab: (sub: EnterpriseSubTab) => void;
   setDensity: (density: InputDensity) => void;
+  setTheme: (theme: ThemeMode, persist?: boolean) => void;
   toggleTheme: () => void;
   setSensitivityMode: (mode: 'cost-vs-revenue' | 'rate-vs-delay') => void;
   setVendorAnchor: (anchor: 'irr' | 'margin') => void;
@@ -202,23 +338,50 @@ export interface FeasoStoreState {
   applyEcosystemSync: (project: SiteProject, sourceAppId?: string) => void;
 }
 
-const initialInputs = createVicApartmentsPreset();
-const initialScenario = createInitialScenario(initialInputs);
-const initialDerived = computeDerived(initialInputs, 'cost-vs-revenue', 'irr');
+function buildInitialWorkspaceState() {
+  const activeSession = typeof window !== 'undefined' ? loadOrCreateActiveSession() : null;
+  const restored = activeSession ? loadPersistedDraft(activeSession.userId) : null;
+  if (restored) {
+    const activeScen =
+      restored.scenarios.find((s) => s.id === restored.activeScenarioId) ?? restored.scenarios[0];
+    const clonedInputs = deepClone(activeScen.inputs);
+    return {
+      dealId: restored.dealId,
+      density: restored.density ?? ('quick' as InputDensity),
+      scenarios: deepClone(restored.scenarios),
+      activeScenarioId: activeScen.id,
+      inputs: clonedInputs,
+      derived: computeDerived(clonedInputs, 'cost-vs-revenue', 'irr'),
+    };
+  }
+  const fallbackInputs = createVicApartmentsPreset();
+  const fallbackScenario = createInitialScenario(fallbackInputs);
+  return {
+    dealId: '',
+    density: 'quick' as InputDensity,
+    scenarios: [fallbackScenario],
+    activeScenarioId: fallbackScenario.id,
+    inputs: fallbackInputs,
+    derived: computeDerived(fallbackInputs, 'cost-vs-revenue', 'irr'),
+  };
+}
+
+const initialWorkspace = buildInitialWorkspaceState();
+const initialTheme = resolveInitialTheme();
 
 export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
-  dealId: '',
+  dealId: initialWorkspace.dealId,
   revision: 1,
   activeTab: 'deal',
   enterpriseSubTab: 'site',
-  density: 'quick',
-  theme: 'dark',
+  density: initialWorkspace.density,
+  theme: initialTheme,
   sensitivityMode: 'cost-vs-revenue',
   vendorAnchor: 'irr',
-  scenarios: [initialScenario],
-  activeScenarioId: initialScenario.id,
-  inputs: initialInputs,
-  derived: initialDerived,
+  scenarios: initialWorkspace.scenarios,
+  activeScenarioId: initialWorkspace.activeScenarioId,
+  inputs: initialWorkspace.inputs,
+  derived: initialWorkspace.derived,
   monteCarlo: null,
   monteCarloRunning: false,
   past: [],
@@ -231,18 +394,20 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
   userComps: [],
   postMortems: [],
   liveSiteSnapshot: null,
-  activeZoneCode: inferDefaultZoneCode(initialInputs),
-  activeOverlays: inferOverlaysFromInputs(initialInputs),
+  activeZoneCode: inferDefaultZoneCode(initialWorkspace.inputs),
+  activeOverlays: inferOverlaysFromInputs(initialWorkspace.inputs),
 
   setTab: (tab) => set({ activeTab: tab }),
   setEnterpriseSubTab: (enterpriseSubTab) => set({ enterpriseSubTab }),
   setDensity: (density) => set({ density }),
+  setTheme: (theme, persist = true) => {
+    applyThemeToDom(theme, persist);
+    set({ theme });
+  },
   toggleTheme: () =>
     set((state) => {
       const next: ThemeMode = state.theme === 'dark' ? 'light' : 'dark';
-      if (typeof document !== 'undefined') {
-        document.documentElement.setAttribute('data-theme', next);
-      }
+      applyThemeToDom(next, true);
       return { theme: next };
     }),
 

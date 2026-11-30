@@ -25,19 +25,19 @@ export async function buildLiveExcelWorkbookBuffer(params: {
 }): Promise<ArrayBuffer> {
   const { inputs, result, reverseSolve, lenderAudit, scenarios } = params;
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Feaso Lab. DA';
+  wb.creator = 'Feaso.lab — Development Awareness. Lab';
   wb.created = new Date();
 
   const headerFill: ExcelJS.Fill = {
     type: 'pattern',
     pattern: 'solid',
-    fgColor: { argb: 'FF10141B' },
+    fgColor: { argb: 'FF0A0A0C' },
   };
   const headerFont: Partial<ExcelJS.Font> = {
     name: 'Calibri',
     size: 10,
     bold: true,
-    color: { argb: 'FFF8FAFC' },
+    color: { argb: 'FFFAFAFA' },
   };
   const moneyFmt = '$#,##0;($#,##0);"-"';
   const pctFmt = '0.0%';
@@ -53,8 +53,8 @@ export async function buildLiveExcelWorkbookBuffer(params: {
     { width: 32 },
   ];
 
-  wsExec.addRow(['FEASO LAB. DA — EXECUTIVE FEASIBILITY SUMMARY']);
-  wsExec.getRow(1).font = { bold: true, size: 13, color: { argb: 'FF0F172A' } };
+  wsExec.addRow(['FEASO.LAB — EXECUTIVE FEASIBILITY SUMMARY · DEVELOPMENT AWARENESS. LAB']);
+  wsExec.getRow(1).font = { bold: true, size: 13, color: { argb: 'FF09090B' } };
   wsExec.addRow([
     `${inputs.projectName} | ${inputs.state} · ${inputs.assetClass} · ${inputs.exitMode.toUpperCase()}`,
     '',

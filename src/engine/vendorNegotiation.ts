@@ -290,7 +290,7 @@ export function formatVendorCounterOfferText(
       return `${idx + 1}. ${o.label}: ${price} (${uplift}) — ${o.termsNote}`;
     }),
     '',
-    'Generated via Feaso Lab. DA (commercial pre-feasibility guidance; subject to formal DD & legal review).',
+    'Generated via Feaso.lab · Development Awareness. Lab (commercial pre-feasibility guidance; subject to formal DD and legal review).',
   ];
   return lines.join('\n');
 }

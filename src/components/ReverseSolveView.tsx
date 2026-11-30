@@ -393,32 +393,41 @@ export function ReverseSolveView({ onNotice }: ReverseSolveViewProps) {
                   }))}
                   margin={{ top: 10, right: 36, left: 0, bottom: 0 }}
                 >
-                  <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
-                  <XAxis dataKey="name" tick={{ fill: '#94a3b8', fontSize: 11 }} />
+                  <CartesianGrid stroke="var(--rule)" strokeDasharray="3 3" />
+                  <XAxis
+                    dataKey="name"
+                    stroke="var(--rule-2)"
+                    tick={{ fill: 'var(--muted)', fontSize: 11, fontFamily: 'var(--mono)' }}
+                  />
                   <YAxis
-                    tick={{ fill: '#94a3b8', fontSize: 11 }}
+                    stroke="var(--rule-2)"
+                    tick={{ fill: 'var(--muted)', fontSize: 11, fontFamily: 'var(--mono)' }}
                     tickFormatter={(v: number) => `$${v.toFixed(1)}M`}
                   />
                   <Tooltip
                     contentStyle={{
-                      background: '#10141b',
-                      border: '1px solid #344156',
+                      background: 'var(--surface)',
+                      border: '1px solid var(--border-strong)',
+                      borderRadius: 0,
                       fontSize: 12,
-                      color: '#f1f5f9',
+                      color: 'var(--fg)',
+                      fontFamily: 'var(--mono)',
                     }}
+                    labelStyle={{ color: 'var(--muted)' }}
+                    itemStyle={{ color: 'var(--fg)' }}
                     formatter={(v: unknown) => [`$${Number(v).toFixed(2)}M`, 'Equivalent Bid']}
                   />
                   <ReferenceLine
                     y={Number((inputs.landPriceAud / 1e6).toFixed(2))}
-                    stroke="#ef4444"
+                    stroke="var(--danger)"
                     strokeDasharray="4 4"
-                    label={{ value: 'Ask', fill: '#ef4444', fontSize: 10, position: 'right' }}
+                    label={{ value: 'Ask', fill: 'var(--danger)', fontSize: 10, position: 'right' }}
                   />
-                  <Bar dataKey="PriceM" radius={[3, 3, 0, 0]} isAnimationActive={false}>
+                  <Bar dataKey="PriceM" radius={[0, 0, 0, 0]} isAnimationActive={false}>
                     {vendorCurve.offers.map((o, idx) => (
                       <Cell
                         key={o.id}
-                        fill={idx === 0 ? '#64748b' : o.isLandJv ? '#10b981' : '#e09f3e'}
+                        fill={idx === 0 ? 'var(--ink-3)' : o.isLandJv ? 'var(--ok)' : 'var(--amber)'}
                       />
                     ))}
                   </Bar>

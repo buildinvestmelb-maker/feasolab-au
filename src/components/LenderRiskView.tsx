@@ -467,19 +467,32 @@ export function LenderRiskView() {
                 <div style={{ width: '100%', height: 220 }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={monteCarlo.rlvHistogram}>
-                      <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
-                      <XAxis dataKey="label" tick={{ fill: '#94a3b8', fontSize: 10 }} interval={3} />
-                      <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
+                      <CartesianGrid stroke="var(--rule)" strokeDasharray="3 3" />
+                      <XAxis
+                        dataKey="label"
+                        stroke="var(--rule-2)"
+                        tick={{ fill: 'var(--muted)', fontSize: 10, fontFamily: 'var(--mono)' }}
+                        interval={3}
+                      />
+                      <YAxis
+                        stroke="var(--rule-2)"
+                        tick={{ fill: 'var(--muted)', fontSize: 10, fontFamily: 'var(--mono)' }}
+                        tickFormatter={(v: number) => `${v.toFixed(0)}%`}
+                      />
                       <Tooltip
                         contentStyle={{
-                          background: '#10141b',
-                          border: '1px solid #344156',
+                          background: 'var(--surface)',
+                          border: '1px solid var(--border-strong)',
+                          borderRadius: 0,
                           fontSize: 12,
-                          color: '#f1f5f9',
+                          color: 'var(--fg)',
+                          fontFamily: 'var(--mono)',
                         }}
+                        labelStyle={{ color: 'var(--muted)' }}
+                        itemStyle={{ color: 'var(--fg)' }}
                         formatter={(v: unknown) => [`${Number(v).toFixed(2)}%`, 'Frequency']}
                       />
-                      <Bar dataKey="frequencyPct" fill="#e09f3e" radius={[2, 2, 0, 0]} isAnimationActive={false} />
+                      <Bar dataKey="frequencyPct" fill="var(--amber)" radius={[0, 0, 0, 0]} isAnimationActive={false} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -500,29 +513,40 @@ export function LenderRiskView() {
                       layout="vertical"
                       margin={{ left: 10, right: 16 }}
                     >
-                      <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
+                      <CartesianGrid stroke="var(--rule)" strokeDasharray="3 3" />
                       <XAxis
                         type="number"
-                        tick={{ fill: '#94a3b8', fontSize: 10 }}
+                        stroke="var(--rule-2)"
+                        tick={{ fill: 'var(--muted)', fontSize: 10, fontFamily: 'var(--mono)' }}
                         tickFormatter={(v: number) => `${v >= 0 ? '+' : ''}$${v}k`}
                       />
-                      <YAxis type="category" dataKey="name" width={135} tick={{ fill: '#cbd5e1', fontSize: 11 }} />
+                      <YAxis
+                        type="category"
+                        dataKey="name"
+                        width={135}
+                        stroke="var(--rule-2)"
+                        tick={{ fill: 'var(--fg-2)', fontSize: 11, fontFamily: 'var(--mono)' }}
+                      />
                       <Tooltip
                         contentStyle={{
-                          background: '#10141b',
-                          border: '1px solid #344156',
+                          background: 'var(--surface)',
+                          border: '1px solid var(--border-strong)',
+                          borderRadius: 0,
                           fontSize: 12,
-                          color: '#f1f5f9',
+                          color: 'var(--fg)',
+                          fontFamily: 'var(--mono)',
                         }}
+                        labelStyle={{ color: 'var(--muted)' }}
+                        itemStyle={{ color: 'var(--fg)' }}
                         formatter={(v: unknown) => [`${formatSignedAud(Number(v) * 1000)}`, 'RLV Delta']}
                       />
-                      <ReferenceLine x={0} stroke="#64748b" />
-                      <Bar dataKey="Downside" fill="#ef4444" isAnimationActive={false}>
+                      <ReferenceLine x={0} stroke="var(--ink-3)" />
+                      <Bar dataKey="Downside" fill="var(--danger)" isAnimationActive={false}>
                         {monteCarlo.tornado.map((entry) => (
-                          <Cell key={entry.id} fill="#ef4444" />
+                          <Cell key={entry.id} fill="var(--danger)" />
                         ))}
                       </Bar>
-                      <Bar dataKey="Upside" fill="#10b981" isAnimationActive={false} />
+                      <Bar dataKey="Upside" fill="var(--ok)" isAnimationActive={false} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
