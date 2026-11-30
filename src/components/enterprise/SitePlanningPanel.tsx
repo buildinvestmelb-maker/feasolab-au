@@ -14,11 +14,12 @@ import {
   type PlanningOverlayId,
   type SiteCadastreSnapshot,
 } from '../../engine';
+import type { CompanionAppId } from '../../bridge/types';
 import { useFeasoStore } from '../../store/useFeasoStore';
 import { formatAudExact } from '../../utils/format';
 
 interface SitePlanningPanelProps {
-  onOpenCompanion: (appId: 'cutsheet-au' | 'homelab-au' | 'formgen-au' | 'enviro-sim-au') => void;
+  onOpenCompanion: (appId: CompanionAppId) => void;
   onNotice: (text: string, tone?: 'ok' | 'warn' | 'danger') => void;
 }
 

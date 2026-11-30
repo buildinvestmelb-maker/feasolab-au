@@ -1008,7 +1008,9 @@ h4 {
 .chip-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+  max-width: 100%;
 }
 
 .chip {

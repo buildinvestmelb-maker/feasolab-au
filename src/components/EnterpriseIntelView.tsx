@@ -1,4 +1,5 @@
 import { Briefcase, Database, Landmark, MapPin, TrendingUp } from 'lucide-react';
+import type { CompanionAppId } from '../bridge/types';
 import type { FeasoUserSession } from '../data/cloudDealStore';
 import type { SavedDealRecord } from '../engine/types';
 import { useFeasoStore, type EnterpriseSubTab } from '../store/useFeasoStore';
@@ -12,7 +13,7 @@ interface EnterpriseIntelViewProps {
   session: FeasoUserSession;
   savedDeals: SavedDealRecord[];
   onOpenDealRecord: (deal: SavedDealRecord) => void;
-  onOpenCompanion: (appId: 'cutsheet-au' | 'homelab-au' | 'formgen-au' | 'enviro-sim-au') => void;
+  onOpenCompanion: (appId: CompanionAppId) => void;
   onNotice: (text: string, tone?: 'ok' | 'warn' | 'danger') => void;
 }
 
