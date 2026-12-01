@@ -27,6 +27,7 @@ import {
 } from '../engine';
 import type { GoalSeekTargetMetric } from '../engine/types';
 import { useFeasoStore } from '../store/useFeasoStore';
+import { emitActivity } from '../utils/activity';
 import {
   formatAudCompact,
   formatAudExact,
@@ -117,6 +118,11 @@ export function ReverseSolveView({ onNotice }: ReverseSolveViewProps) {
       landPriceAud: rlv.rlvAud,
       originalLandCostOverrideAud: null,
     }));
+    emitActivity('reverse_solve_run', inputs.targetMetric, {
+      state: inputs.state,
+      assetClass: inputs.assetClass,
+      action: 'apply_rlv',
+    });
     onNotice(`Applied Max Land Bid RLV (${formatAudExact(rlv.rlvAud)}) to active scenario.`, 'ok');
   };
 
@@ -147,7 +153,14 @@ export function ReverseSolveView({ onNotice }: ReverseSolveViewProps) {
                 key={metric}
                 type="button"
                 className={inputs.targetMetric === metric ? 'active' : ''}
-                onClick={() => updateInputs((d) => ({ ...d, targetMetric: metric }))}
+                onClick={() => {
+                  updateInputs((d) => ({ ...d, targetMetric: metric }));
+                  emitActivity('reverse_solve_run', metric, {
+                    state: inputs.state,
+                    assetClass: inputs.assetClass,
+                    action: 'target_metric',
+                  });
+                }}
               >
                 {label}
               </button>

@@ -108,6 +108,18 @@ export type ChildToHostMessage =
       level?: ToastLevel;
       title: string;
       message?: string;
+    }
+  | {
+      type: 'REQUEST_AUTH';
+      appId: 'feasolab-au';
+      reason?: string;
+    }
+  | {
+      type: 'APP_ACTIVITY';
+      appId: 'feasolab-au';
+      event: string;
+      target?: string;
+      meta?: Record<string, string | number | boolean>;
     };
 
 export type HostToChildMessage =
@@ -135,4 +147,8 @@ export type HostToChildMessage =
   | {
       type: 'OS_THEME_SYNC';
       theme: 'dark' | 'light';
+    }
+  | {
+      type: 'OS_AUTH_HANDOFF';
+      handoffCode: string;
     };

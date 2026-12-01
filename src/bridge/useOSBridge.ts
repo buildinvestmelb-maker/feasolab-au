@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef } from 'react';
+import {
+  exchangeAuthHandoffCode,
+  type FeasoUserSession,
+} from '../data/cloudDealStore';
 import type { CashflowResult, FeasibilityInputs } from '../engine/types';
+import {
+  setActivityBridgeOrigin,
+  type ActivityMeta,
+  type FeasoActivityEvent,
+} from '../utils/activity';
 import type {
   ChildToHostMessage,
   CompanionAppId,
@@ -14,6 +23,10 @@ export function isHostToChildMessage(data: unknown): data is HostToChildMessage 
   const msg = data as Record<string, unknown>;
   if (msg.type === 'OS_THEME_SYNC') {
     return msg.theme === 'dark' || msg.theme === 'light';
+  }
+  if (msg.type === 'OS_AUTH_HANDOFF') {
+    const code = typeof msg.handoffCode === 'string' ? msg.handoffCode.trim() : '';
+    return code.length >= 32 && code.length <= 128 && !/\s/.test(code);
   }
   return (
     msg.type === 'OS_INIT' ||
@@ -30,6 +43,8 @@ export interface UseFeasoBridgeParams {
   onInboundProject: (project: SiteProject, sourceAppId?: string) => void;
   onBridgeModeChange: (embedded: boolean) => void;
   onThemeChange?: (theme: 'dark' | 'light') => void;
+  onAuthSession?: (session: FeasoUserSession) => void;
+  onAuthError?: (message: string) => void;
 }
 
 export function useOSBridge({
@@ -39,6 +54,8 @@ export function useOSBridge({
   onInboundProject,
   onBridgeModeChange,
   onThemeChange,
+  onAuthSession,
+  onAuthError,
 }: UseFeasoBridgeParams) {
   const hostOriginRef = useRef<string>('*');
   const lastPatchHashRef = useRef<string>('');
@@ -60,6 +77,8 @@ export function useOSBridge({
     const embedded = typeof window !== 'undefined' && window.parent !== window;
     onBridgeModeChange(embedded);
 
+    let cancelled = false;
+
     const onPointerDown = () => {
       postToParent({ type: 'APP_FOCUS', appId: APP_ID });
     };
@@ -68,6 +87,7 @@ export function useOSBridge({
       if (!isHostToChildMessage(event.data)) return;
       if (event.origin && event.origin !== 'null') {
         hostOriginRef.current = event.origin;
+        setActivityBridgeOrigin(event.origin);
       }
       const msg = event.data;
       if (msg.type === 'OS_INIT') {
@@ -85,6 +105,22 @@ export function useOSBridge({
         if (msg.sourceAppId !== APP_ID && msg.sourceAppId !== 'feaso-os' && msg.project) {
           onInboundProject(msg.project, msg.sourceAppId);
         }
+      } else if (msg.type === 'OS_AUTH_HANDOFF') {
+        void exchangeAuthHandoffCode(msg.handoffCode)
+          .then((activatedSession) => {
+            if (!cancelled) {
+              onAuthSession?.(activatedSession);
+            }
+          })
+          .catch((err: unknown) => {
+            if (!cancelled) {
+              onAuthError?.(
+                err instanceof Error
+                  ? err.message
+                  : 'Could not complete Lab Account sign-in. Your local workspace remains active.',
+              );
+            }
+          });
       }
     };
 
@@ -93,10 +129,11 @@ export function useOSBridge({
     postToParent({ type: 'APP_READY', appId: APP_ID, version: '1.0.0' });
 
     return () => {
+      cancelled = true;
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('message', onMessage);
     };
-  }, [onBridgeModeChange, onInboundProject, onThemeChange, postToParent]);
+  }, [onAuthError, onAuthSession, onBridgeModeChange, onInboundProject, onThemeChange, postToParent]);
 
   // Debounced outbound PROJECT_PATCH pushing live feasibility truth back to devaware-os
   useEffect(() => {
@@ -164,5 +201,29 @@ export function useOSBridge({
     [inputs.projectName, inputs.state, postToParent, result.devMarginPct, rlvAud],
   );
 
-  return { openCompanionApp };
+  const requestAuth = useCallback(
+    (reason?: string) => {
+      postToParent({
+        type: 'REQUEST_AUTH',
+        appId: APP_ID,
+        ...(reason ? { reason } : {}),
+      });
+    },
+    [postToParent],
+  );
+
+  const postActivity = useCallback(
+    (event: FeasoActivityEvent, target?: string, meta?: ActivityMeta) => {
+      postToParent({
+        type: 'APP_ACTIVITY',
+        appId: APP_ID,
+        event,
+        ...(target ? { target } : {}),
+        ...(meta ? { meta } : {}),
+      });
+    },
+    [postToParent],
+  );
+
+  return { openCompanionApp, requestAuth, postActivity };
 }

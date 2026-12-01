@@ -7,6 +7,7 @@ export interface FeasoUserSession {
   displayName: string;
   provider: 'supabase' | 'local-vault';
   accessToken?: string;
+  refreshToken?: string;
   isGuest?: boolean;
 }
 
@@ -68,11 +69,13 @@ function randomHex(bytes = 10): string {
 // Memory fallback for test environments (jsdom) where IndexedDB is unavailable
 const memoryAccounts = new Map<string, LocalAccountRecord>();
 const memoryDeals = new Map<string, SavedDealRecord>();
+const inFlightHandoffs = new Map<string, Promise<FeasoUserSession>>();
 let fallbackGuestId: string | null = null;
 
 export function __resetTestMemoryVault(): void {
   memoryAccounts.clear();
   memoryDeals.clear();
+  inFlightHandoffs.clear();
   fallbackGuestId = null;
 }
 
@@ -236,6 +239,92 @@ export function signOutUser(): void {
   persistSession(null);
 }
 
+export function getActiveAccessToken(): string | null {
+  const session = loadActiveSession();
+  if (!session || session.isGuest || session.provider !== 'supabase' || !session.accessToken) {
+    return null;
+  }
+  return session.accessToken;
+}
+
+export function applySupabaseSession(input: {
+  access_token: string;
+  refresh_token: string;
+  user: { id: string; email: string; display_name?: string };
+}): FeasoUserSession {
+  const normalizedEmail = input.user.email.trim().toLowerCase();
+  const displayName =
+    input.user.display_name?.trim() || normalizedEmail.split('@')[0] || 'Lab Account';
+  const session: FeasoUserSession = {
+    userId: input.user.id,
+    email: normalizedEmail,
+    displayName,
+    provider: 'supabase',
+    accessToken: input.access_token,
+    refreshToken: input.refresh_token,
+    isGuest: false,
+  };
+  persistSession(session);
+  return session;
+}
+
+/**
+ * Exchange a single-use OS Bridge handoff code via /api/auth-exchange
+ * and immediately activate the user's Supabase Cloud Vault session.
+ * Deduplicates concurrent/duplicate handoff messages by code to prevent double exchanges.
+ */
+export async function exchangeAuthHandoffCode(handoffCode: string): Promise<FeasoUserSession> {
+  const cleanCode = handoffCode.trim();
+  if (cleanCode.length < 32 || cleanCode.length > 128) {
+    throw new Error('Invalid handoff code.');
+  }
+
+  const existing = inFlightHandoffs.get(cleanCode);
+  if (existing) return existing;
+
+  const work = (async () => {
+    const res = await fetch('/api/auth-exchange', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ handoffCode: cleanCode }),
+    });
+    const body = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      access_token?: string;
+      refresh_token?: string;
+      user?: { id?: string; email?: string; display_name?: string };
+      error?: string;
+    };
+    if (
+      !res.ok ||
+      !body.ok ||
+      !body.access_token ||
+      !body.refresh_token ||
+      !body.user?.id ||
+      !body.user?.email
+    ) {
+      throw new Error(body.error || 'Could not complete Lab Account sign-in. Please retry.');
+    }
+    return applySupabaseSession({
+      access_token: body.access_token,
+      refresh_token: body.refresh_token,
+      user: {
+        id: body.user.id,
+        email: body.user.email,
+        display_name: body.user.display_name,
+      },
+    });
+  })();
+
+  inFlightHandoffs.set(cleanCode, work);
+  try {
+    return await work;
+  } catch (err) {
+    inFlightHandoffs.delete(cleanCode);
+    throw err;
+  }
+}
+
 export async function signUpAccount(input: {
   email: string;
   password: string;
@@ -269,6 +358,7 @@ export async function signUpAccount(input: {
     });
     const body = (await res.json().catch(() => ({}))) as {
       access_token?: string;
+      refresh_token?: string;
       user?: { id?: string };
       error_description?: string;
       msg?: string;
@@ -289,6 +379,7 @@ export async function signUpAccount(input: {
       displayName: cleanName,
       provider: 'supabase',
       accessToken: body.access_token,
+      refreshToken: body.refresh_token,
     };
     persistSession(session);
     return session;
@@ -345,6 +436,7 @@ export async function signInAccount(input: {
     });
     const body = (await res.json().catch(() => ({}))) as {
       access_token?: string;
+      refresh_token?: string;
       user?: { id?: string; user_metadata?: { display_name?: string } };
       error_description?: string;
     };
@@ -357,6 +449,7 @@ export async function signInAccount(input: {
       displayName: body.user.user_metadata?.display_name || normalizedEmail.split('@')[0],
       provider: 'supabase',
       accessToken: body.access_token,
+      refreshToken: body.refresh_token,
     };
     persistSession(session);
     return session;

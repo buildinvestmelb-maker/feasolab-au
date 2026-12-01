@@ -1,5 +1,8 @@
+import { guardAiRequest } from './_lib/aiAuthGuard.js';
+
 interface ApiReq {
   method?: string;
+  headers?: Record<string, string | string[] | undefined>;
   body?: unknown;
 }
 
@@ -21,6 +24,7 @@ interface DealDeskPayload {
  */
 export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed.' });
     return;
@@ -34,6 +38,9 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     res.status(400).json({ error: 'Enter a valid deal command under 1,000 characters.' });
     return;
   }
+
+  const guard = await guardAiRequest(req, res);
+  if (!guard.allowed) return;
 
   const systemPrompt = [
     'You are Feaso.lab (Development Awareness. Lab), a commercial Australian property development underwriting desk.',

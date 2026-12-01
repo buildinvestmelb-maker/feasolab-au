@@ -21,6 +21,7 @@ import {
 
 interface ScenarioDeskViewProps {
   onNotice: (text: string, tone?: 'ok' | 'warn' | 'danger') => void;
+  onRequestAuth: (reason?: string) => void;
 }
 
 const QUICK_COMMANDS = [
@@ -31,7 +32,7 @@ const QUICK_COMMANDS = [
   'Generate IC memo brief',
 ];
 
-export function ScenarioDeskView({ onNotice }: ScenarioDeskViewProps) {
+export function ScenarioDeskView({ onNotice, onRequestAuth }: ScenarioDeskViewProps) {
   const scenarios = useFeasoStore((s) => s.scenarios);
   const activeScenarioId = useFeasoStore((s) => s.activeScenarioId);
   const inputs = useFeasoStore((s) => s.inputs);
@@ -73,6 +74,15 @@ export function ScenarioDeskView({ onNotice }: ScenarioDeskViewProps) {
       });
       setCards((prev) => [card, ...prev.slice(0, 5)]);
       setPrompt('');
+      if (card.requiresAuth) {
+        onRequestAuth(card.authNotice);
+      } else if (card.quotaExceeded) {
+        onNotice(
+          card.authNotice ||
+            'You have reached today’s AI usage limit. Deterministic feasibility and Monte Carlo remain unlimited.',
+          'warn',
+        );
+      }
     } catch (err) {
       setDeskError(err instanceof Error ? err.message : 'Enter a valid deal command.');
     } finally {

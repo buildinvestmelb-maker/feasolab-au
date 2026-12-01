@@ -34,6 +34,7 @@ import {
   parseDealDocument,
 } from '../engines/ingest/documentParser';
 import { useFeasoStore } from '../store/useFeasoStore';
+import { emitActivity, extractSafeFileExtension } from '../utils/activity';
 import { formatAudCompact, formatAudExact } from '../utils/format';
 import { NumericInput } from './NumericInput';
 
@@ -41,9 +42,15 @@ interface DealDropViewProps {
   onOpenCompanion: (appId: CompanionAppId) => void;
   onOpenIntel: () => void;
   onNotice: (text: string, tone?: 'ok' | 'warn' | 'danger') => void;
+  onRequestAuth: (reason?: string) => void;
 }
 
-export function DealDropView({ onOpenCompanion, onOpenIntel, onNotice }: DealDropViewProps) {
+export function DealDropView({
+  onOpenCompanion,
+  onOpenIntel,
+  onNotice,
+  onRequestAuth,
+}: DealDropViewProps) {
   const inputs = useFeasoStore((s) => s.inputs);
   const derived = useFeasoStore((s) => s.derived);
   const density = useFeasoStore((s) => s.density);
@@ -88,6 +95,11 @@ export function DealDropView({ onOpenCompanion, onOpenIntel, onNotice }: DealDro
   const handleLoadTemplate = (st: AustralianState, focus: TemplateFocusId) => {
     const built = buildStateFocusTemplate(st, focus);
     loadPreset(built);
+    emitActivity('deal_template_loaded', `${st}:${built.assetClass}`, {
+      state: st,
+      assetClass: built.assetClass,
+      focus,
+    });
     const focusLabel = TEMPLATE_FOCUSES.find((f) => f.id === focus)?.label ?? focus;
     onNotice(`Loaded ${st} template: ${focusLabel}.`, 'ok');
   };
@@ -98,6 +110,12 @@ export function DealDropView({ onOpenCompanion, onOpenIntel, onNotice }: DealDro
     setIngestError(null);
     try {
       const res = await parseDealDocument(file, inputs);
+      const ext = extractSafeFileExtension(file.name);
+      emitActivity('document_ingested', ext, {
+        ext,
+        provider: res.provider,
+        fieldsCount: res.proposals.length,
+      });
       setParsedMeta({
         fileName: res.fileName,
         fileType: res.fileType,
@@ -105,6 +123,15 @@ export function DealDropView({ onOpenCompanion, onOpenIntel, onNotice }: DealDro
         count: res.pagesOrSheets,
       });
       setRiskFlags(res.riskFlags);
+      if (res.aiAuthRequired) {
+        onRequestAuth(res.aiNotice);
+      } else if (res.aiQuotaExceeded) {
+        onNotice(
+          res.aiNotice ||
+            'You have reached today’s AI usage limit. Deterministic feasibility and Monte Carlo remain unlimited.',
+          'warn',
+        );
+      }
       if (res.proposals.length === 0) {
         setProposals([]);
         setIngestError(
@@ -112,10 +139,12 @@ export function DealDropView({ onOpenCompanion, onOpenIntel, onNotice }: DealDro
         );
       } else {
         setProposals(res.proposals);
-        onNotice(
-          `Extracted ${res.proposals.length} cited assumptions (${res.provider}) from ${res.fileName}.`,
-          'ok',
-        );
+        if (!res.aiAuthRequired && !res.aiQuotaExceeded) {
+          onNotice(
+            `Extracted ${res.proposals.length} cited assumptions (${res.provider}) from ${res.fileName}.`,
+            'ok',
+          );
+        }
       }
     } catch (err) {
       setProposals([]);

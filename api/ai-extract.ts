@@ -1,5 +1,8 @@
+import { guardAiRequest } from './_lib/aiAuthGuard.js';
+
 interface ApiReq {
   method?: string;
+  headers?: Record<string, string | string[] | undefined>;
   body?: unknown;
 }
 
@@ -22,6 +25,7 @@ interface ExtractPayload {
  */
 export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed.' });
     return;
@@ -35,6 +39,9 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     res.status(400).json({ error: 'No parsed document text segments provided.' });
     return;
   }
+
+  const guard = await guardAiRequest(req, res);
+  if (!guard.allowed) return;
 
   const openAiKey = process.env.OPENAI_API_KEY?.trim();
   const anthropicKey = process.env.ANTHROPIC_API_KEY?.trim();
