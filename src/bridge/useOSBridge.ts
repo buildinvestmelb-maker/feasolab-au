@@ -2,15 +2,19 @@ import { useCallback, useEffect, useRef } from 'react';
 import type { CashflowResult, FeasibilityInputs } from '../engine/types';
 import type {
   ChildToHostMessage,
+  CompanionAppId,
   HostToChildMessage,
   SiteProject,
 } from './types';
 
 const APP_ID = 'feasolab-au' as const;
 
-function isHostToChildMessage(data: unknown): data is HostToChildMessage {
+export function isHostToChildMessage(data: unknown): data is HostToChildMessage {
   if (!data || typeof data !== 'object') return false;
   const msg = data as Record<string, unknown>;
+  if (msg.type === 'OS_THEME_SYNC') {
+    return msg.theme === 'dark' || msg.theme === 'light';
+  }
   return (
     msg.type === 'OS_INIT' ||
     msg.type === 'OS_PROJECT_SYNC' ||
@@ -73,6 +77,10 @@ export function useOSBridge({
         if (msg.project) {
           onInboundProject(msg.project, 'devaware-os');
         }
+      } else if (msg.type === 'OS_THEME_SYNC') {
+        if (msg.theme === 'dark' || msg.theme === 'light') {
+          onThemeChange?.(msg.theme);
+        }
       } else if (msg.type === 'OS_PROJECT_SYNC') {
         if (msg.sourceAppId !== APP_ID && msg.sourceAppId !== 'feaso-os' && msg.project) {
           onInboundProject(msg.project, msg.sourceAppId);
@@ -133,7 +141,7 @@ export function useOSBridge({
   }, [inputs, postToParent, result, rlvAud]);
 
   const openCompanionApp = useCallback(
-    (targetAppId: 'cutsheet-au' | 'homelab-au' | 'formgen-au' | 'enviro-sim-au') => {
+    (targetAppId: CompanionAppId) => {
       postToParent({
         type: 'OPEN_APP',
         targetAppId,

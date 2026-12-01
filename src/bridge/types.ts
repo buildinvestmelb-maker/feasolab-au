@@ -79,6 +79,15 @@ export type DeepPartial<T> = {
 
 export type ToastLevel = 'info' | 'success' | 'warning' | 'error';
 
+export type CompanionAppId =
+  | 'cutsheet-au'
+  | 'homelab-au'
+  | 'formgen-au'
+  | 'enviro-sim-au'
+  | 'property-ai-academy'
+  | 'charter'
+  | 'mail';
+
 export type ChildToHostMessage =
   | { type: 'APP_READY'; appId?: string; version?: string }
   | { type: 'APP_FOCUS'; appId?: string }
@@ -122,4 +131,8 @@ export type HostToChildMessage =
       type: 'OS_RENDER_STATE';
       active: boolean;
       reason?: 'focus' | 'blur' | 'minimize' | 'restore' | 'init';
+    }
+  | {
+      type: 'OS_THEME_SYNC';
+      theme: 'dark' | 'light';
     };

@@ -28,6 +28,7 @@ import type {
   SCurveShape,
   UnitMixItem,
 } from '../engine/types';
+import type { CompanionAppId } from '../bridge/types';
 import {
   applyAcceptedProposals,
   parseDealDocument,
@@ -37,7 +38,7 @@ import { formatAudCompact, formatAudExact } from '../utils/format';
 import { NumericInput } from './NumericInput';
 
 interface DealDropViewProps {
-  onOpenCompanion: (appId: 'cutsheet-au' | 'homelab-au' | 'formgen-au' | 'enviro-sim-au') => void;
+  onOpenCompanion: (appId: CompanionAppId) => void;
   onOpenIntel: () => void;
   onNotice: (text: string, tone?: 'ok' | 'warn' | 'danger') => void;
 }
@@ -275,6 +276,9 @@ export function DealDropView({ onOpenCompanion, onOpenIntel, onNotice }: DealDro
             </button>
             <button type="button" className="btn btn-sm" onClick={() => onOpenCompanion('homelab-au')}>
               Home.lab
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => onOpenCompanion('property-ai-academy')}>
+              Academy.lab
             </button>
             <button type="button" className="btn btn-sm" onClick={() => onOpenCompanion('formgen-au')}>
               FormGen
