@@ -14,6 +14,7 @@ import {
 import { runMonteCarloSimulation } from '../engine/monteCarlo';
 import type { LenderProfileId, MonteCarloResult } from '../engine/types';
 import { useFeasoStore } from '../store/useFeasoStore';
+import { emitActivity } from '../utils/activity';
 import { formatAudCompact, formatAudExact, formatPct, formatSignedAud } from '../utils/format';
 import { NumericInput } from './NumericInput';
 
@@ -45,6 +46,16 @@ export function LenderRiskView() {
     setMonteCarloRunning(true);
     const reqId = ++reqIdRef.current;
 
+    const finishRun = (res: MonteCarloResult) => {
+      setMonteCarloResult(res);
+      setMonteCarloRunning(false);
+      emitActivity('monte_carlo_run', inputs.state, {
+        state: inputs.state,
+        assetClass: inputs.assetClass,
+        iterations: res.iterations,
+      });
+    };
+
     try {
       if (typeof Worker !== 'undefined') {
         if (!workerRef.current) {
@@ -59,14 +70,14 @@ export function LenderRiskView() {
         ) => {
           if (e.data.requestId !== reqIdRef.current) return;
           if (e.data.ok && e.data.result) {
-            setMonteCarloResult(e.data.result);
+            finishRun(e.data.result);
+          } else {
+            setMonteCarloRunning(false);
           }
-          setMonteCarloRunning(false);
         };
         worker.onerror = () => {
           const fallback = runMonteCarloSimulation(inputs);
-          setMonteCarloResult(fallback);
-          setMonteCarloRunning(false);
+          finishRun(fallback);
         };
         worker.postMessage({ requestId: reqId, inputs });
         return;
@@ -76,8 +87,7 @@ export function LenderRiskView() {
     }
 
     const res = runMonteCarloSimulation(inputs);
-    setMonteCarloResult(res);
-    setMonteCarloRunning(false);
+    finishRun(res);
   };
 
   const { lenderAudit, sensitivity, breakEven } = derived;

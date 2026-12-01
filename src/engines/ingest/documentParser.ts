@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { strFromU8, unzipSync } from 'fflate';
+import { getActiveAccessToken } from '../../data/cloudDealStore';
 import type {
   AustralianState,
   ExtractedFieldProposal,
@@ -17,6 +18,9 @@ export interface DocumentParseResult {
   proposals: ExtractedFieldProposal[];
   riskFlags: ExtractedRiskFlag[];
   excerpt: string;
+  aiAuthRequired?: boolean;
+  aiQuotaExceeded?: boolean;
+  aiNotice?: string;
 }
 
 interface TextSegment {
@@ -565,16 +569,46 @@ export async function parseDealDocument(
   local.proposals.forEach((p) => proposalsByKey.set(p.fieldKey, p));
   const mergedFlags: ExtractedRiskFlag[] = [...local.riskFlags];
   let provider: DocumentParseResult['provider'] = 'local-parser+proof';
+  let aiAuthRequired = false;
+  let aiQuotaExceeded = false;
+  let aiNotice: string | undefined;
 
   // Optional structured Cloud AI extraction via Vercel /api/ai-extract
   if (typeof fetch === 'function' && typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const accessToken = getActiveAccessToken();
+      if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
+      }
       const resp = await fetch('/api/ai-extract', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ fileName: file.name, segments: segments.slice(0, 24) }),
       });
-      if (resp.ok) {
+      if (resp.status === 401) {
+        const authBody = (await resp.json().catch(() => ({}))) as {
+          error?: string;
+          requiresAuth?: boolean;
+        };
+        if (authBody.requiresAuth) {
+          aiAuthRequired = true;
+          aiNotice =
+            authBody.error ||
+            'Sign in with your free Lab Account to use AI extraction and Deal Desk.';
+        }
+      } else if (resp.status === 429) {
+        const quotaBody = (await resp.json().catch(() => ({}))) as {
+          error?: string;
+          quotaExceeded?: boolean;
+        };
+        if (quotaBody.quotaExceeded) {
+          aiQuotaExceeded = true;
+          aiNotice =
+            quotaBody.error ||
+            'You have reached today’s AI usage limit. Deterministic feasibility and Monte Carlo remain unlimited.';
+        }
+      } else if (resp.ok) {
         const data = (await resp.json()) as {
           provider?: string;
           fields?: Array<{
@@ -644,6 +678,9 @@ export async function parseDealDocument(
     proposals: Array.from(proposalsByKey.values()),
     riskFlags: mergedFlags.slice(0, 8),
     excerpt,
+    ...(aiAuthRequired ? { aiAuthRequired: true } : {}),
+    ...(aiQuotaExceeded ? { aiQuotaExceeded: true } : {}),
+    ...(aiNotice ? { aiNotice } : {}),
   };
 }
 

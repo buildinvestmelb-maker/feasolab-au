@@ -26,6 +26,7 @@ import type {
   FeasibilityInputs,
   LenderAuditResult,
 } from '../../engine/types';
+import { getActiveAccessToken } from '../../data/cloudDealStore';
 import { validatePromptInput } from '../../engine/validation';
 
 export interface DealDeskActionCard {
@@ -43,6 +44,9 @@ export interface DealDeskActionCard {
     peakEquityBefore: number;
     peakEquityAfter: number;
   };
+  requiresAuth?: boolean;
+  quotaExceeded?: boolean;
+  authNotice?: string;
 }
 
 function fmtAud(v: number): string {
@@ -311,11 +315,19 @@ export async function executeDealDeskCommand(params: {
   }
 
   let provider: DealDeskActionCard['provider'] = 'deterministic-solver';
+  let requiresAuth = false;
+  let quotaExceeded = false;
+  let authNotice: string | undefined;
 
   try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const accessToken = getActiveAccessToken();
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`;
+    }
     const resp = await fetch('/api/ai-deal-desk', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         prompt: prompt.trim(),
         summary: {
@@ -331,7 +343,29 @@ export async function executeDealDeskCommand(params: {
         },
       }),
     });
-    if (resp.ok) {
+    if (resp.status === 401) {
+      const authBody = (await resp.json().catch(() => ({}))) as {
+        error?: string;
+        requiresAuth?: boolean;
+      };
+      if (authBody.requiresAuth) {
+        requiresAuth = true;
+        authNotice =
+          authBody.error ||
+          'Sign in with your free Lab Account to use AI extraction and Deal Desk.';
+      }
+    } else if (resp.status === 429) {
+      const quotaBody = (await resp.json().catch(() => ({}))) as {
+        error?: string;
+        quotaExceeded?: boolean;
+      };
+      if (quotaBody.quotaExceeded) {
+        quotaExceeded = true;
+        authNotice =
+          quotaBody.error ||
+          'You have reached today’s AI usage limit. Deterministic feasibility and Monte Carlo remain unlimited.';
+      }
+    } else if (resp.ok) {
       const data = (await resp.json()) as { provider?: string; note?: string };
       if (data.provider === 'cloud-ai' && data.note) {
         provider = 'cloud-ai+solver';
@@ -363,5 +397,8 @@ export async function executeDealDeskCommand(params: {
     proposedInputs,
     scenarioName,
     deltaSummary,
+    ...(requiresAuth ? { requiresAuth: true } : {}),
+    ...(quotaExceeded ? { quotaExceeded: true } : {}),
+    ...(authNotice ? { authNotice } : {}),
   };
 }

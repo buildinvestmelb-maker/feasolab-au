@@ -22,6 +22,7 @@ interface IntelligenceDrawerProps {
   open: boolean;
   onClose: () => void;
   onNotice: (text: string, tone?: 'ok' | 'warn' | 'danger') => void;
+  onRequestAuth: (reason?: string) => void;
 }
 
 type RailTab = 'intel' | 'command' | 'ic';
@@ -36,7 +37,12 @@ const INTEL_COMMANDS = [
   'Generate IC memo brief',
 ];
 
-export function IntelligenceDrawer({ open, onClose, onNotice }: IntelligenceDrawerProps) {
+export function IntelligenceDrawer({
+  open,
+  onClose,
+  onNotice,
+  onRequestAuth,
+}: IntelligenceDrawerProps) {
   const inputs = useFeasoStore((s) => s.inputs);
   const derived = useFeasoStore((s) => s.derived);
   const scenarios = useFeasoStore((s) => s.scenarios);
@@ -70,6 +76,15 @@ export function IntelligenceDrawer({ open, onClose, onNotice }: IntelligenceDraw
       setCards((prev) => [card, ...prev.slice(0, 6)]);
       setPrompt('');
       setRailTab('command');
+      if (card.requiresAuth) {
+        onRequestAuth(card.authNotice);
+      } else if (card.quotaExceeded) {
+        onNotice(
+          card.authNotice ||
+            'You have reached today’s AI usage limit. Deterministic feasibility and Monte Carlo remain unlimited.',
+          'warn',
+        );
+      }
     } catch (err) {
       setCmdError(err instanceof Error ? err.message : 'Enter a valid command.');
     } finally {

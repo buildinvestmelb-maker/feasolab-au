@@ -24,6 +24,7 @@ import {
   deleteUserDeal,
   getOrCreateLocalGuestSession,
   getPrivateDealById,
+  isSupabaseCloudConfigured,
   listUserDeals,
   loadOrCreateActiveSession,
   saveUserDealIdempotent,
@@ -56,6 +57,7 @@ import {
   useFeasoStore,
   type WorkspaceTab,
 } from './store/useFeasoStore';
+import { emitActivity } from './utils/activity';
 import { formatAudCompact, formatPct, formatSignedAud } from './utils/format';
 
 const TABS: Array<{ id: WorkspaceTab; code: string; label: string }> = [
@@ -150,6 +152,7 @@ export function App() {
   const monteCarlo = useFeasoStore((s) => s.monteCarlo);
   const past = useFeasoStore((s) => s.past);
   const future = useFeasoStore((s) => s.future);
+  const embeddedInOS = useFeasoStore((s) => s.embeddedInOS);
 
   const setTabStore = useFeasoStore((s) => s.setTab);
   const setDensity = useFeasoStore((s) => s.setDensity);
@@ -232,15 +235,62 @@ export function App() {
     [setTheme],
   );
 
-  // Wire @devaware/os-bridge
-  const { openCompanionApp } = useOSBridge({
+  const handleBridgeAuthSession = useCallback(
+    (nextSession: FeasoUserSession) => {
+      setBlockedNotice(null);
+      setAuthModalOpen(false);
+      setSession(nextSession);
+      showNotice(`Signed in with Lab Account (${nextSession.email}). Cloud Vault active.`, 'ok');
+    },
+    [showNotice],
+  );
+
+  const handleBridgeAuthError = useCallback(
+    (message: string) => {
+      showNotice(message, 'warn');
+    },
+    [showNotice],
+  );
+
+  // Wire @devaware/os-bridge (theme sync, project sync, single-use SSO handoff, REQUEST_AUTH)
+  const { openCompanionApp, requestAuth } = useOSBridge({
     inputs,
     result: derived.cashflow,
     rlvAud: derived.reverseSolve.rlv.rlvAud,
     onInboundProject: applyEcosystemSync,
     onBridgeModeChange: setEmbeddedInOS,
     onThemeChange: handleBridgeTheme,
+    onAuthSession: handleBridgeAuthSession,
+    onAuthError: handleBridgeAuthError,
   });
+
+  const handleRequestAuth = useCallback(
+    (reason?: string) => {
+      const message =
+        reason ||
+        'Sign in with your free Lab Account to use AI extraction and Deal Desk.';
+      if (embeddedInOS) {
+        requestAuth('use AI extraction and Deal Desk');
+        showNotice(message, 'warn');
+        return;
+      }
+      setBlockedNotice(message);
+      setAuthModalOpen(true);
+    },
+    [embeddedInOS, requestAuth, showNotice],
+  );
+
+  const appLoadedEmittedRef = useRef(false);
+  useEffect(() => {
+    if (appLoadedEmittedRef.current) return;
+    appLoadedEmittedRef.current = true;
+    const embedded = typeof window !== 'undefined' && window.parent !== window;
+    emitActivity('app_loaded', embedded ? 'embedded' : 'standalone', {
+      state: inputs.state,
+      assetClass: inputs.assetClass,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Keyboard shortcut: Cmd/Ctrl + K opens Decision Intelligence & AI Command Rail
   useEffect(() => {
@@ -388,6 +438,16 @@ export function App() {
       updateBrowserUrl({ dealId: saved.id, tab: activeTab }, false);
       const updatedList = await listUserDeals(session);
       setSavedDeals(updatedList);
+      const storageTarget =
+        session.provider === 'supabase' && isSupabaseCloudConfigured() && session.accessToken
+          ? 'cloud'
+          : 'local';
+      emitActivity('deal_saved', storageTarget, {
+        storage: storageTarget,
+        state: inputs.state,
+        assetClass: inputs.assetClass,
+        exitMode: inputs.exitMode,
+      });
       showNotice(
         session.isGuest
           ? `Saved "${saved.name}" to Local Workspace.`
@@ -453,6 +513,11 @@ export function App() {
           qsAudit: derived.qsAudit,
           vendorCurve: derived.vendorCurve,
         });
+        emitActivity('pack_exported', 'pdf', {
+          format: 'pdf',
+          state: inputs.state,
+          assetClass: inputs.assetClass,
+        });
         showNotice('Exported IC & Lender Credit Pack (.PDF).', 'ok');
       } else if (kind === 'xlsx') {
         await downloadLiveExcelWorkbook({
@@ -461,6 +526,11 @@ export function App() {
           reverseSolve: derived.reverseSolve,
           lenderAudit: derived.lenderAudit,
           scenarios,
+        });
+        emitActivity('pack_exported', 'xlsx', {
+          format: 'xlsx',
+          state: inputs.state,
+          assetClass: inputs.assetClass,
         });
         showNotice('Exported Live-Formula Feasibility Workbook (.XLSX).', 'ok');
       } else if (kind === 'csv') {
@@ -927,12 +997,15 @@ export function App() {
             onOpenCompanion={openCompanionApp}
             onOpenIntel={() => setIntelOpen(true)}
             onNotice={showNotice}
+            onRequestAuth={handleRequestAuth}
           />
         )}
         {activeTab === 'cashflow' && <CashflowTaxView />}
         {activeTab === 'solve' && <ReverseSolveView onNotice={showNotice} />}
         {activeTab === 'lender' && <LenderRiskView />}
-        {activeTab === 'scenarios' && <ScenarioDeskView onNotice={showNotice} />}
+        {activeTab === 'scenarios' && (
+          <ScenarioDeskView onNotice={showNotice} onRequestAuth={handleRequestAuth} />
+        )}
         {activeTab === 'enterprise' && (
           <EnterpriseIntelView
             session={session}
@@ -987,6 +1060,7 @@ export function App() {
         open={intelOpen}
         onClose={() => setIntelOpen(false)}
         onNotice={showNotice}
+        onRequestAuth={handleRequestAuth}
       />
     </div>
   );
