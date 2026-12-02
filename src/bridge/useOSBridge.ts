@@ -9,6 +9,15 @@ import {
   type ActivityMeta,
   type FeasoActivityEvent,
 } from '../utils/activity';
+import {
+  APP_FOCUS_THROTTLE_MS,
+  createWindowRateLimiter,
+  isAllowedHostOrigin,
+  logBridgeDrop,
+  resolveInitialHostOrigin,
+  setVerifiedHostOrigin,
+  validateInboundHostMessage,
+} from './originGuard';
 import type {
   ChildToHostMessage,
   CompanionAppId,
@@ -57,40 +66,74 @@ export function useOSBridge({
   onAuthSession,
   onAuthError,
 }: UseFeasoBridgeParams) {
-  const hostOriginRef = useRef<string>('*');
+  const hostOriginRef = useRef<string | null>(null);
+  const readySentRef = useRef<boolean>(false);
+  const lastFocusSentAtRef = useRef<number>(0);
   const lastPatchHashRef = useRef<string>('');
 
-  const postToParent = useCallback((message: ChildToHostMessage) => {
-    if (typeof window === 'undefined' || !window.parent || window.parent === window) return;
+  const postToParent = useCallback((message: ChildToHostMessage): boolean => {
+    if (typeof window === 'undefined' || !window.parent || window.parent === window) {
+      return false;
+    }
+    const targetOrigin = hostOriginRef.current;
+    if (!targetOrigin || !isAllowedHostOrigin(targetOrigin)) {
+      return false;
+    }
     try {
-      window.parent.postMessage(message, hostOriginRef.current || '*');
+      window.parent.postMessage(message, targetOrigin);
+      return true;
     } catch {
-      try {
-        window.parent.postMessage(message, '*');
-      } catch {
-        // Standalone no-op
-      }
+      return false;
     }
   }, []);
 
   useEffect(() => {
     const embedded = typeof window !== 'undefined' && window.parent !== window;
     onBridgeModeChange(embedded);
+    if (!embedded) return;
 
+    const initialOrigin = resolveInitialHostOrigin();
+    if (initialOrigin) {
+      hostOriginRef.current = initialOrigin;
+      setVerifiedHostOrigin(initialOrigin);
+      setActivityBridgeOrigin(initialOrigin);
+    } else {
+      hostOriginRef.current = null;
+    }
+    readySentRef.current = false;
+
+    const rateLimiter = createWindowRateLimiter();
     let cancelled = false;
 
     const onPointerDown = () => {
+      const now = Date.now();
+      if (now - lastFocusSentAtRef.current < APP_FOCUS_THROTTLE_MS) return;
+      lastFocusSentAtRef.current = now;
       postToParent({ type: 'APP_FOCUS', appId: APP_ID });
     };
 
     const onMessage = (event: MessageEvent) => {
-      if (!isHostToChildMessage(event.data)) return;
-      if (event.origin && event.origin !== 'null') {
-        hostOriginRef.current = event.origin;
-        setActivityBridgeOrigin(event.origin);
+      const verdict = validateInboundHostMessage({ event, rateLimiter });
+      if (!verdict.ok) {
+        if (!verdict.silent) {
+          logBridgeDrop(verdict.reason, verdict.detail);
+        }
+        return;
       }
-      const msg = event.data;
+      if (!isHostToChildMessage(verdict.data)) {
+        logBridgeDrop('invalid_message_type', { origin: verdict.origin });
+        return;
+      }
+
+      hostOriginRef.current = verdict.origin;
+      setVerifiedHostOrigin(verdict.origin);
+      setActivityBridgeOrigin(verdict.origin);
+
+      const msg = verdict.data;
       if (msg.type === 'OS_INIT') {
+        if (!readySentRef.current) {
+          readySentRef.current = postToParent({ type: 'APP_READY', appId: APP_ID, version: '1.0.0' });
+        }
         if (msg.theme === 'dark' || msg.theme === 'light') {
           onThemeChange?.(msg.theme);
         }
@@ -126,7 +169,9 @@ export function useOSBridge({
 
     window.addEventListener('pointerdown', onPointerDown, { passive: true });
     window.addEventListener('message', onMessage);
-    postToParent({ type: 'APP_READY', appId: APP_ID, version: '1.0.0' });
+    if (hostOriginRef.current) {
+      readySentRef.current = postToParent({ type: 'APP_READY', appId: APP_ID, version: '1.0.0' });
+    }
 
     return () => {
       cancelled = true;
