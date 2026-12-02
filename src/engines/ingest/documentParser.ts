@@ -18,6 +18,7 @@ export interface DocumentParseResult {
   proposals: ExtractedFieldProposal[];
   riskFlags: ExtractedRiskFlag[];
   excerpt: string;
+  aiOff?: boolean;
   aiAuthRequired?: boolean;
   aiQuotaExceeded?: boolean;
   aiNotice?: string;
@@ -569,6 +570,7 @@ export async function parseDealDocument(
   local.proposals.forEach((p) => proposalsByKey.set(p.fieldKey, p));
   const mergedFlags: ExtractedRiskFlag[] = [...local.riskFlags];
   let provider: DocumentParseResult['provider'] = 'local-parser+proof';
+  let aiOff = false;
   let aiAuthRequired = false;
   let aiQuotaExceeded = false;
   let aiNotice: string | undefined;
@@ -608,8 +610,31 @@ export async function parseDealDocument(
             quotaBody.error ||
             'You have reached today’s AI usage limit. Deterministic feasibility and Monte Carlo remain unlimited.';
         }
+      } else if (resp.status === 503) {
+        const statusBody = (await resp.json().catch(() => ({}))) as {
+          status?: string;
+          aiOff?: boolean;
+          authUnconfigured?: boolean;
+          error?: string;
+        };
+        if (
+          statusBody.status === 'ai_off' ||
+          statusBody.aiOff ||
+          statusBody.status === 'auth_unconfigured' ||
+          statusBody.authUnconfigured
+        ) {
+          aiOff = true;
+          aiNotice =
+            statusBody.error ||
+            'AI is off. Deterministic feasibility, Monte Carlo, and exports remain available.';
+        } else if (statusBody.error) {
+          aiNotice = statusBody.error;
+        }
       } else if (resp.ok) {
         const data = (await resp.json()) as {
+          status?: string;
+          aiOff?: boolean;
+          error?: string;
           provider?: string;
           fields?: Array<{
             fieldKey: string;
@@ -625,7 +650,12 @@ export async function parseDealDocument(
             snippet?: string;
           }>;
         };
-        if (data.provider === 'cloud-ai' && Array.isArray(data.fields) && data.fields.length > 0) {
+        if (data.status === 'ai_off' || data.aiOff) {
+          aiOff = true;
+          aiNotice =
+            data.error ||
+            'AI is off. Deterministic feasibility, Monte Carlo, and exports remain available.';
+        } else if (data.provider === 'cloud-ai' && Array.isArray(data.fields) && data.fields.length > 0) {
           provider = 'cloud-ai+proof';
           for (const f of data.fields) {
             const meta = formatFieldMeta(f.fieldKey, f.value, currentInputs);
@@ -678,6 +708,7 @@ export async function parseDealDocument(
     proposals: Array.from(proposalsByKey.values()),
     riskFlags: mergedFlags.slice(0, 8),
     excerpt,
+    ...(aiOff ? { aiOff: true } : {}),
     ...(aiAuthRequired ? { aiAuthRequired: true } : {}),
     ...(aiQuotaExceeded ? { aiQuotaExceeded: true } : {}),
     ...(aiNotice ? { aiNotice } : {}),

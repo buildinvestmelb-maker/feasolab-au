@@ -1,4 +1,4 @@
-import { guardAiRequest } from './_lib/aiAuthGuard.js';
+import { checkAiEnabled, guardAiRequest } from './_lib/aiAuthGuard.js';
 
 interface ApiReq {
   method?: string;
@@ -21,7 +21,8 @@ interface ExtractPayload {
  * Vercel Serverless Structured AI Document Extraction endpoint (/api/ai-extract).
  * Extracts commercial Australian property feasibility assumptions + verbatim page proof snippets
  * + contract/IM risk flags from browser-parsed PDF/XLSX/DOCX text segments.
- * Never persists uploaded content; never leaks API keys or raw server errors.
+ * Fails closed: checks provider keys, AI_DAILY_LIMIT=0, and Supabase sign-in config before
+ * reading or writing public.da_ai_usage_daily.
  */
 export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
   res.setHeader('Cache-Control', 'no-store');
@@ -30,6 +31,14 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     res.status(405).json({ error: 'Method not allowed.' });
     return;
   }
+
+  const openAiKey = process.env.OPENAI_API_KEY?.trim();
+  const anthropicKey = process.env.ANTHROPIC_API_KEY?.trim();
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  const hasProviderKey = Boolean(openAiKey || anthropicKey || geminiKey);
+
+  const availability = checkAiEnabled(res, hasProviderKey);
+  if (!availability.enabled) return;
 
   const body = (typeof req.body === 'string' ? safeJsonParse(req.body) : req.body) as
     | ExtractPayload
@@ -40,17 +49,8 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     return;
   }
 
-  const guard = await guardAiRequest(req, res);
+  const guard = await guardAiRequest(req, res, { hasProviderKey });
   if (!guard.allowed) return;
-
-  const openAiKey = process.env.OPENAI_API_KEY?.trim();
-  const anthropicKey = process.env.ANTHROPIC_API_KEY?.trim();
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
-
-  if (!openAiKey && !anthropicKey && !geminiKey) {
-    res.status(200).json({ provider: 'local-parser', fields: [], riskFlags: [] });
-    return;
-  }
 
   const packedText = segments
     .map((s) => `[${String(s.citation).slice(0, 32)}] ${String(s.text).slice(0, 1400)}`)

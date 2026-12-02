@@ -73,6 +73,7 @@ export function DealDropView({
   const [dragging, setDragging] = useState(false);
   const [ingesting, setIngesting] = useState(false);
   const [ingestError, setIngestError] = useState<string | null>(null);
+  const [aiStatusNotice, setAiStatusNotice] = useState<string | null>(null);
   const [proposals, setProposals] = useState<ExtractedFieldProposal[]>([]);
   const [riskFlags, setRiskFlags] = useState<ExtractedRiskFlag[]>([]);
   const [parsedMeta, setParsedMeta] = useState<{
@@ -108,6 +109,7 @@ export function DealDropView({
     if (!file || ingesting) return;
     setIngesting(true);
     setIngestError(null);
+    setAiStatusNotice(null);
     try {
       const res = await parseDealDocument(file, inputs);
       const ext = extractSafeFileExtension(file.name);
@@ -125,21 +127,32 @@ export function DealDropView({
       setRiskFlags(res.riskFlags);
       if (res.aiAuthRequired) {
         onRequestAuth(res.aiNotice);
-      } else if (res.aiQuotaExceeded) {
-        onNotice(
+      } else if (res.aiOff) {
+        const msg =
           res.aiNotice ||
-            'You have reached today’s AI usage limit. Deterministic feasibility and Monte Carlo remain unlimited.',
-          'warn',
-        );
+          'AI is off. Deterministic feasibility, Monte Carlo, and exports remain available.';
+        setAiStatusNotice(msg);
+        onNotice(msg, 'warn');
+      } else if (res.aiQuotaExceeded) {
+        const msg =
+          res.aiNotice ||
+          'You have reached today’s AI usage limit. Deterministic feasibility and Monte Carlo remain unlimited.';
+        setAiStatusNotice(msg);
+        onNotice(msg, 'warn');
+      } else if (res.aiNotice) {
+        setAiStatusNotice(res.aiNotice);
+        onNotice(res.aiNotice, 'warn');
       }
       if (res.proposals.length === 0) {
         setProposals([]);
-        setIngestError(
-          `Parsed ${res.fileName} (${res.pagesOrSheets} segments) but detected no numeric feasibility fields. Adjust inputs manually or try a QS/IM schedule.`,
-        );
+        if (!res.aiOff) {
+          setIngestError(
+            `Parsed ${res.fileName} (${res.pagesOrSheets} segments) but detected no numeric feasibility fields. Adjust inputs manually or try a QS/IM schedule.`,
+          );
+        }
       } else {
         setProposals(res.proposals);
-        if (!res.aiAuthRequired && !res.aiQuotaExceeded) {
+        if (!res.aiAuthRequired && !res.aiQuotaExceeded && !res.aiOff) {
           onNotice(
             `Extracted ${res.proposals.length} cited assumptions (${res.provider}) from ${res.fileName}.`,
             'ok',
@@ -454,6 +467,15 @@ export function DealDropView({
             onChange={(e) => void handleFile(e.target.files?.[0])}
           />
         </div>
+
+        {aiStatusNotice && (
+          <div className="banner banner-warn" role="status">
+            <span>{aiStatusNotice}</span>
+            <button type="button" className="btn btn-sm" onClick={() => setAiStatusNotice(null)}>
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {ingestError && (
           <div className="banner banner-danger" role="alert">

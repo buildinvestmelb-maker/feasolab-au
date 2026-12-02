@@ -78,12 +78,20 @@ export function IntelligenceDrawer({
       setRailTab('command');
       if (card.requiresAuth) {
         onRequestAuth(card.authNotice);
+      } else if (card.aiOff) {
+        onNotice(
+          card.authNotice ||
+            'AI is off. Deterministic feasibility, Monte Carlo, and exports remain available.',
+          'warn',
+        );
       } else if (card.quotaExceeded) {
         onNotice(
           card.authNotice ||
             'You have reached today’s AI usage limit. Deterministic feasibility and Monte Carlo remain unlimited.',
           'warn',
         );
+      } else if (card.authNotice) {
+        onNotice(card.authNotice, 'warn');
       }
     } catch (err) {
       setCmdError(err instanceof Error ? err.message : 'Enter a valid command.');
@@ -437,8 +445,15 @@ export function IntelligenceDrawer({
               <div key={card.id} className="rescue-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                   <strong style={{ fontSize: 13 }}>{card.headline}</strong>
-                  <span className="badge badge-neutral">{card.provider}</span>
+                  <span className="badge badge-neutral">
+                    {card.aiOff ? 'AI is off · solver' : card.provider}
+                  </span>
                 </div>
+                {card.authNotice && (
+                  <div className="banner banner-warn" role="status" style={{ fontSize: 11.5 }}>
+                    <span>{card.authNotice}</span>
+                  </div>
+                )}
                 <ul style={{ margin: 0, paddingLeft: 16, display: 'flex', flexDirection: 'column', gap: 3 }}>
                   {card.bullets.map((b, i) => (
                     <li key={i} className="mono" style={{ fontSize: 11.5 }}>{b}</li>

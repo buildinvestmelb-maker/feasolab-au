@@ -1,4 +1,4 @@
-import { guardAiRequest } from './_lib/aiAuthGuard.js';
+import { checkAiEnabled, guardAiRequest } from './_lib/aiAuthGuard.js';
 
 interface ApiReq {
   method?: string;
@@ -20,7 +20,8 @@ interface DealDeskPayload {
 /**
  * Vercel Serverless AI Deal Desk endpoint.
  * Secrets (OPENAI_API_KEY / ANTHROPIC_API_KEY / GEMINI_API_KEY) remain strictly server-side.
- * Never returns raw error stack traces or private tokens.
+ * Fails closed: checks provider keys, AI_DAILY_LIMIT=0, and Supabase sign-in config before
+ * reading or writing public.da_ai_usage_daily.
  */
 export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
   res.setHeader('Cache-Control', 'no-store');
@@ -29,6 +30,14 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     res.status(405).json({ error: 'Method not allowed.' });
     return;
   }
+
+  const openAiKey = process.env.OPENAI_API_KEY?.trim();
+  const anthropicKey = process.env.ANTHROPIC_API_KEY?.trim();
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  const hasProviderKey = Boolean(openAiKey || anthropicKey || geminiKey);
+
+  const availability = checkAiEnabled(res, hasProviderKey);
+  if (!availability.enabled) return;
 
   const body = (typeof req.body === 'string' ? safeJsonParse(req.body) : req.body) as
     | DealDeskPayload
@@ -39,7 +48,7 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
     return;
   }
 
-  const guard = await guardAiRequest(req, res);
+  const guard = await guardAiRequest(req, res, { hasProviderKey });
   if (!guard.allowed) return;
 
   const systemPrompt = [
@@ -49,10 +58,6 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
   ].join(' ');
 
   const userContent = `Deterministic Underwriting Summary:\n${JSON.stringify(body?.summary ?? {})}\n\nCommand:\n${prompt}`;
-
-  const openAiKey = process.env.OPENAI_API_KEY?.trim();
-  const anthropicKey = process.env.ANTHROPIC_API_KEY?.trim();
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
 
   try {
     if (openAiKey) {
