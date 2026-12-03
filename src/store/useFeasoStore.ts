@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { SiteProject } from '../bridge/types';
+import type { ProjectV2 } from '../bridge/types';
 import { loadOrCreateActiveSession } from '../data/cloudDealStore';
 import {
   buildDefaultRbaMacroSnapshot,
@@ -273,6 +273,8 @@ export interface FeasoStoreState {
   future: FeasibilityInputs[];
   embeddedInOS: boolean;
   lastSyncedApp: string | null;
+  osProject: ProjectV2 | null;
+  userEditSeq: number;
 
   // Enterprise Intelligence · Layer B state
   rbaMacro: RbaMacroSnapshot;
@@ -298,8 +300,8 @@ export interface FeasoStoreState {
   updateInputs: (updater: (draft: FeasibilityInputs) => FeasibilityInputs, recordUndo?: boolean) => void;
   replaceInputs: (next: FeasibilityInputs, recordUndo?: boolean) => void;
   selectLenderProfile: (profileId: LenderProfileId) => void;
-  loadPreset: (inputs: FeasibilityInputs) => void;
-  loadSavedDeal: (deal: SavedDealRecord) => void;
+  loadPreset: (inputs: FeasibilityInputs, markUserEdit?: boolean) => void;
+  loadSavedDeal: (deal: SavedDealRecord, markUserEdit?: boolean) => void;
   setDealId: (id: string) => void;
 
   // Scenario Arena (max 4 isolated scenarios)
@@ -335,7 +337,12 @@ export interface FeasoStoreState {
 
   // Ecosystem bridge
   setEmbeddedInOS: (embedded: boolean) => void;
-  applyEcosystemSync: (project: SiteProject, sourceAppId?: string) => void;
+  applyEcosystemSync: (
+    project: ProjectV2,
+    sourceAppId?: string,
+    opts?: { isInit?: boolean },
+  ) => void;
+  resetUnownedInputsToOsProject: () => void;
 }
 
 function buildInitialWorkspaceState() {
@@ -388,6 +395,8 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
   future: [],
   embeddedInOS: false,
   lastSyncedApp: null,
+  osProject: null,
+  userEditSeq: 0,
 
   rbaMacro: buildDefaultRbaMacroSnapshot(),
   liveAbsTelemetry: null,
@@ -441,6 +450,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
         scenarios: nextScenarios,
         derived: computeDerived(next, state.sensitivityMode, state.vendorAnchor),
         revision: state.revision + 1,
+        userEditSeq: state.userEditSeq + 1,
         past: recordUndo ? [...state.past.slice(-24), prev] : state.past,
         future: recordUndo ? [] : state.future,
       };
@@ -457,6 +467,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
         scenarios: nextScenarios,
         derived: computeDerived(cloned, state.sensitivityMode, state.vendorAnchor),
         revision: state.revision + 1,
+        userEditSeq: state.userEditSeq + 1,
         past: recordUndo ? [...state.past.slice(-24), deepClone(state.inputs)] : state.past,
         future: recordUndo ? [] : state.future,
       };
@@ -468,12 +479,13 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
       lenderMandate: { ...LENDER_MANDATE_PRESETS[profileId] },
     })),
 
-  loadPreset: (presetInputs) => {
+  loadPreset: (presetInputs, markUserEdit = true) => {
     const fresh = deepClone(presetInputs);
     const baseScen = createInitialScenario(fresh);
     set((state) => ({
       dealId: '',
       revision: state.revision + 1,
+      userEditSeq: markUserEdit ? state.userEditSeq + 1 : state.userEditSeq,
       scenarios: [baseScen],
       activeScenarioId: baseScen.id,
       inputs: fresh,
@@ -487,7 +499,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
     }));
   },
 
-  loadSavedDeal: (deal) => {
+  loadSavedDeal: (deal, markUserEdit = true) => {
     const scenarios =
       deal.scenarios && deal.scenarios.length > 0
         ? deepClone(deal.scenarios)
@@ -497,6 +509,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
     set((state) => ({
       dealId: deal.id,
       revision: state.revision + 1,
+      userEditSeq: markUserEdit ? state.userEditSeq + 1 : state.userEditSeq,
       scenarios,
       activeScenarioId: activeScen.id,
       inputs: deepClone(activeScen.inputs),
@@ -521,6 +534,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
         activeScenarioId: target.id,
         inputs: cloned,
         derived: computeDerived(cloned, state.sensitivityMode, state.vendorAnchor),
+        userEditSeq: state.userEditSeq + 1,
         monteCarlo: null,
       };
     }),
@@ -543,6 +557,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
       inputs: deepClone(source),
       derived: computeDerived(source, state.sensitivityMode, state.vendorAnchor),
       revision: state.revision + 1,
+      userEditSeq: state.userEditSeq + 1,
       monteCarlo: null,
     });
     return id;
@@ -568,6 +583,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
         inputs: deepClone(nextActive.inputs),
         derived: computeDerived(nextActive.inputs, state.sensitivityMode, state.vendorAnchor),
         revision: state.revision + 1,
+        userEditSeq: state.userEditSeq + 1,
       };
     }),
 
@@ -585,6 +601,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
         past: state.past.slice(0, -1),
         future: [deepClone(state.inputs), ...state.future.slice(0, 24)],
         revision: state.revision + 1,
+        userEditSeq: state.userEditSeq + 1,
       };
     }),
 
@@ -602,6 +619,7 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
         past: [...state.past.slice(-24), deepClone(state.inputs)],
         future: state.future.slice(1),
         revision: state.revision + 1,
+        userEditSeq: state.userEditSeq + 1,
       };
     }),
 
@@ -609,60 +627,71 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
   setMonteCarloRunning: (running) => set({ monteCarloRunning: running }),
   setEmbeddedInOS: (embedded) => set({ embeddedInOS: embedded }),
 
-  applyEcosystemSync: (project, sourceAppId) => {
+  applyEcosystemSync: (project, sourceAppId, opts) => {
     const state = get();
     const cur = deepClone(state.inputs);
     const locks = cur.syncLocks;
+    const isNewProject =
+      Boolean(opts?.isInit) || state.osProject?.identity.id !== project.identity.id;
 
-    if (project.name && !cur.projectName) cur.projectName = project.name;
-    if (project.location?.state) cur.state = project.location.state;
-    if (project.location?.address) cur.address = project.location.address;
-    if (project.location?.lga) cur.lga = project.location.lga;
+    cur.projectId = project.identity.id;
+    if (project.identity.name && (isNewProject || sourceAppId === 'lab-os' || !cur.projectName)) {
+      cur.projectName = project.identity.name;
+    }
+    cur.state = project.site.state;
+    if (project.site.address !== null) cur.address = project.site.address;
+    if (project.site.lga !== null) cur.lga = project.site.lga;
 
-    if (!locks.siteAreaLocked && project.geometry) {
-      if (project.geometry.parcelId) cur.parcelId = project.geometry.parcelId;
-      if (project.geometry.grossAreaSqm && project.geometry.grossAreaSqm >= 80) {
-        cur.grossAreaSqm = Math.round(project.geometry.grossAreaSqm);
+    if (isNewProject || !locks.siteAreaLocked) {
+      if (project.site.lotPlan !== null) cur.parcelId = project.site.lotPlan;
+      if (project.site.grossAreaSqm !== null && project.site.grossAreaSqm >= 80) {
+        cur.grossAreaSqm = Math.round(project.site.grossAreaSqm);
       }
-      if (project.geometry.netDevelopableAreaSqm && project.geometry.netDevelopableAreaSqm >= 80) {
-        cur.netDevelopableAreaSqm = Math.round(project.geometry.netDevelopableAreaSqm);
+      if (project.site.netAreaSqm !== null && project.site.netAreaSqm >= 80) {
+        cur.netDevelopableAreaSqm = Math.round(project.site.netAreaSqm);
       }
     }
 
-    if (!locks.earthworksLocked && project.earthworks) {
-      if (typeof project.earthworks.cutVolumeM3 === 'number') {
-        cur.earthworks.cutM3 = Math.max(0, Math.round(project.earthworks.cutVolumeM3));
+    if (isNewProject || !locks.earthworksLocked) {
+      if (project.terrain.cutM3 !== null) {
+        cur.earthworks.cutM3 = Math.max(0, Math.round(project.terrain.cutM3));
       }
-      if (typeof project.earthworks.fillVolumeM3 === 'number') {
-        cur.earthworks.fillM3 = Math.max(0, Math.round(project.earthworks.fillVolumeM3));
+      if (project.terrain.fillM3 !== null) {
+        cur.earthworks.fillM3 = Math.max(0, Math.round(project.terrain.fillM3));
       }
-      if (typeof project.earthworks.netBalanceM3 === 'number') {
-        cur.earthworks.netSpoilM3 = Math.round(project.earthworks.netBalanceM3);
-      }
-    }
-
-    if (!locks.massingLocked && project.massing && cur.stages[0]) {
-      const yieldVal = project.massing.dwellingYield ?? project.massing.lotYield;
-      if (typeof yieldVal === 'number' && yieldVal >= 1) {
-        cur.stages[0].lotsOrUnits = Math.round(yieldVal);
-      }
-      if (typeof project.massing.grossFloorAreaSqm === 'number' && project.massing.grossFloorAreaSqm > 0) {
-        cur.stages[0].gfaSqm = Math.round(project.massing.grossFloorAreaSqm);
-      }
-      if (typeof project.massing.netSaleableAreaSqm === 'number' && project.massing.netSaleableAreaSqm > 0) {
-        cur.stages[0].nsaSqm = Math.round(project.massing.netSaleableAreaSqm);
-      }
-      if (typeof project.massing.storeys === 'number' && project.massing.storeys >= 1) {
-        cur.storeys = Math.round(project.massing.storeys);
-      }
-      if (typeof project.massing.carBays === 'number' && project.massing.carBays >= 0) {
-        cur.stages[0].carBays = Math.round(project.massing.carBays);
+      if (project.terrain.netBalanceM3 !== null) {
+        cur.earthworks.netSpoilM3 = Math.round(project.terrain.netBalanceM3);
       }
     }
 
-    if (!locks.environmentLocked && project.environment) {
-      if (project.environment.bushfireAttackLevel) {
-        cur.environment.bushfireAttackLevel = project.environment.bushfireAttackLevel;
+    if ((isNewProject || !locks.massingLocked) && cur.stages[0]) {
+      if (project.design.yield !== null && project.design.yield >= 1) {
+        cur.stages[0].lotsOrUnits = Math.round(project.design.yield);
+      }
+      if (project.design.gfaSqm !== null && project.design.gfaSqm > 0) {
+        cur.stages[0].gfaSqm = Math.round(project.design.gfaSqm);
+      }
+      if (project.design.nsaSqm !== null && project.design.nsaSqm > 0) {
+        cur.stages[0].nsaSqm = Math.round(project.design.nsaSqm);
+      }
+      if (project.design.storeys !== null && project.design.storeys >= 1) {
+        cur.storeys = Math.round(project.design.storeys);
+      }
+      if (project.design.carBays !== null && project.design.carBays >= 0) {
+        cur.stages[0].carBays = Math.round(project.design.carBays);
+      }
+    }
+
+    if (isNewProject && cur.stages[0] && project.feasibility.buildCostPerSqmAud !== null) {
+      cur.stages[0].constructionRatePerSqmAud = Math.max(
+        0,
+        Math.round(project.feasibility.buildCostPerSqmAud),
+      );
+    }
+
+    if (isNewProject || !locks.environmentLocked) {
+      if (project.environment.bal !== null) {
+        cur.environment.bushfireAttackLevel = project.environment.bal;
         const balMap: Record<string, number> = {
           'BAL-LOW': 0,
           'BAL-12.5': 45_000,
@@ -671,14 +700,75 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
           'BAL-40': 280_000,
           'BAL-FZ': 450_000,
         };
-        cur.environment.balAllowanceAud = balMap[project.environment.bushfireAttackLevel] ?? 0;
+        cur.environment.balAllowanceAud = balMap[project.environment.bal] ?? 0;
       }
-      if (typeof project.environment.floodOverlay === 'boolean') {
+      if (project.environment.floodOverlay !== null) {
         cur.environment.floodOverlay = project.environment.floodOverlay;
       }
-      if (typeof project.environment.acousticUpgradeRequired === 'boolean') {
-        cur.environment.acousticUpgradeRequired = project.environment.acousticUpgradeRequired;
+    }
+
+    // Inbound sync must NEVER increment userEditSeq (prevents echoing PROJECT_PATCH).
+    set({
+      inputs: cur,
+      scenarios: state.scenarios.map((s) =>
+        s.id === state.activeScenarioId ? { ...s, inputs: deepClone(cur) } : s,
+      ),
+      derived: computeDerived(cur, state.sensitivityMode, state.vendorAnchor),
+      lastSyncedApp: sourceAppId ?? 'lab-os',
+      osProject: project,
+      revision: state.revision + 1,
+    });
+  },
+
+  resetUnownedInputsToOsProject: () => {
+    const state = get();
+    const project = state.osProject;
+    if (!project) return;
+    const cur = deepClone(state.inputs);
+
+    cur.projectId = project.identity.id;
+    cur.projectName = project.identity.name;
+    cur.state = project.site.state;
+    if (project.site.address !== null) cur.address = project.site.address;
+    if (project.site.lga !== null) cur.lga = project.site.lga;
+    if (project.site.lotPlan !== null) cur.parcelId = project.site.lotPlan;
+    if (project.site.grossAreaSqm !== null && project.site.grossAreaSqm >= 80) {
+      cur.grossAreaSqm = Math.round(project.site.grossAreaSqm);
+    }
+    if (project.site.netAreaSqm !== null && project.site.netAreaSqm >= 80) {
+      cur.netDevelopableAreaSqm = Math.round(project.site.netAreaSqm);
+    }
+    if (project.terrain.cutM3 !== null) {
+      cur.earthworks.cutM3 = Math.max(0, Math.round(project.terrain.cutM3));
+    }
+    if (project.terrain.fillM3 !== null) {
+      cur.earthworks.fillM3 = Math.max(0, Math.round(project.terrain.fillM3));
+    }
+    if (project.terrain.netBalanceM3 !== null) {
+      cur.earthworks.netSpoilM3 = Math.round(project.terrain.netBalanceM3);
+    }
+    if (cur.stages[0]) {
+      if (project.design.yield !== null && project.design.yield >= 1) {
+        cur.stages[0].lotsOrUnits = Math.round(project.design.yield);
       }
+      if (project.design.gfaSqm !== null && project.design.gfaSqm > 0) {
+        cur.stages[0].gfaSqm = Math.round(project.design.gfaSqm);
+      }
+      if (project.design.nsaSqm !== null && project.design.nsaSqm > 0) {
+        cur.stages[0].nsaSqm = Math.round(project.design.nsaSqm);
+      }
+      if (project.design.storeys !== null && project.design.storeys >= 1) {
+        cur.storeys = Math.round(project.design.storeys);
+      }
+      if (project.design.carBays !== null && project.design.carBays >= 0) {
+        cur.stages[0].carBays = Math.round(project.design.carBays);
+      }
+    }
+    if (project.environment.bal !== null) {
+      cur.environment.bushfireAttackLevel = project.environment.bal;
+    }
+    if (project.environment.floodOverlay !== null) {
+      cur.environment.floodOverlay = project.environment.floodOverlay;
     }
 
     set({
@@ -687,7 +777,6 @@ export const useFeasoStore = create<FeasoStoreState>((set, get) => ({
         s.id === state.activeScenarioId ? { ...s, inputs: deepClone(cur) } : s,
       ),
       derived: computeDerived(cur, state.sensitivityMode, state.vendorAnchor),
-      lastSyncedApp: sourceAppId ?? 'devaware-os',
       revision: state.revision + 1,
     });
   },

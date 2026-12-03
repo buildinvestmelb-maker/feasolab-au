@@ -140,7 +140,7 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
 
     expect(onBridgeModeChange).toHaveBeenCalledWith(true);
     expect(postMessage).toHaveBeenCalledWith(
-      { type: 'APP_READY', appId: 'feasolab-au', version: '1.0.0' },
+      { protocolVersion: '2.0', type: 'APP_READY', appId: 'feasolab-au', appVersion: '1.0.0' },
       DESKTOP_ORIGIN_WWW,
     );
 
@@ -150,7 +150,7 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
         new MessageEvent('message', {
           origin: DESKTOP_ORIGIN_WWW,
           source: mockParent,
-          data: { type: 'OS_THEME_SYNC', theme: 'light' },
+          data: { protocolVersion: '2.0', type: 'OS_THEME_SYNC', theme: 'light' },
         }),
       );
     });
@@ -165,7 +165,7 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
         new MessageEvent('message', {
           origin: DESKTOP_ORIGIN_APEX,
           source: mockParent,
-          data: { type: 'OS_THEME_SYNC', theme: 'dark' },
+          data: { protocolVersion: '2.0', type: 'OS_THEME_SYNC', theme: 'dark' },
         }),
       );
     });
@@ -181,6 +181,7 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
     });
     expect(postMessage).toHaveBeenCalledWith(
       {
+        protocolVersion: '2.0',
         type: 'REQUEST_AUTH',
         appId: 'feasolab-au',
         reason: 'Sign in with your free Lab Account to use AI extraction and Deal Desk.',
@@ -198,6 +199,7 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
     });
     expect(postMessage).toHaveBeenCalledWith(
       {
+        protocolVersion: '2.0',
         type: 'APP_ACTIVITY',
         appId: 'feasolab-au',
         event: 'deal_saved',
@@ -260,15 +262,15 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
     );
     expect(loadActiveSession()?.accessToken).toBe('sso-access-token');
 
-    // Companion handoffs including Academy.lab, Charter, and Mail
+    // Companion handoffs using strictly canonical OpenAppTargetId values
     const targets: CompanionAppId[] = [
       'property-ai-academy',
       'charter',
       'mail',
       'cutsheet-au',
       'homelab-au',
-      'formgen-au',
-      'enviro-sim-au',
+      'signcraft',
+      'site-hub',
     ];
     for (const target of targets) {
       postMessage.mockClear();
@@ -277,15 +279,17 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
       });
       expect(postMessage).toHaveBeenCalledWith(
         expect.objectContaining({
+          protocolVersion: '2.0',
           type: 'OPEN_APP',
           targetAppId: target,
-          appId: target,
           sourceAppId: 'feasolab-au',
+          context: expect.objectContaining({ fromApp: 'feasolab-au', state: 'VIC' }),
         }),
         DESKTOP_ORIGIN_APEX,
       );
       expect(postMessage).toHaveBeenCalledWith(
         expect.objectContaining({
+          protocolVersion: '2.0',
           type: 'NOTIFY',
           level: 'info',
           title: `Handoff to ${target}`,
@@ -381,7 +385,7 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
       });
       expect(onThemeChange).toHaveBeenCalledWith('light');
       expect(postMessage).toHaveBeenCalledWith(
-        { type: 'APP_READY', appId: 'feasolab-au', version: '1.0.0' },
+        { protocolVersion: '2.0', type: 'APP_READY', appId: 'feasolab-au', appVersion: '1.0.0' },
         DESKTOP_ORIGIN_WWW,
       );
 

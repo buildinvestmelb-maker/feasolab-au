@@ -1,3 +1,4 @@
+import { createAppActivityMessage } from '@development-awareness/lab-contract';
 import {
   getVerifiedHostOrigin,
   isAllowedHostOrigin,
@@ -189,13 +190,12 @@ export function emitActivity(
     if (!targetOrigin || !isAllowedHostOrigin(targetOrigin)) {
       return;
     }
-    const bridgeMsg = {
-      type: 'APP_ACTIVITY' as const,
+    const bridgeMsg = createAppActivityMessage({
       appId: ACTIVITY_APP_ID,
       event,
       ...(safeTarget ? { target: safeTarget } : {}),
       ...(safeMeta ? { meta: safeMeta } : {}),
-    };
+    });
     try {
       window.parent.postMessage(bridgeMsg, targetOrigin);
     } catch {

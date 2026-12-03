@@ -82,34 +82,71 @@ export function downloadSiteProjectJson(
   result: CashflowResult,
   rlvAud: number,
 ): void {
+  const nowIso = new Date().toISOString();
+  const buildRate = inputs.stages[0]?.constructionRatePerSqmAud;
   const payload = {
-    projectId: inputs.projectId,
-    name: inputs.projectName,
-    updatedAt: new Date().toISOString(),
-    location: {
-      address: inputs.address,
-      lga: inputs.lga,
+    identity: {
+      id: inputs.projectId || 'da-feaso-export',
+      name: inputs.projectName,
+      owner: null,
+      revision: 1,
+      schemaVersion: 2 as const,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    site: {
+      address: inputs.address || null,
+      lga: inputs.lga || null,
       state: inputs.state,
+      coordinates: null,
+      mgaZone: null,
+      lotPlan: inputs.parcelId || null,
+      grossAreaSqm: inputs.grossAreaSqm > 0 ? inputs.grossAreaSqm : null,
+      netAreaSqm:
+        inputs.netDevelopableAreaSqm > 0 && inputs.netDevelopableAreaSqm <= inputs.grossAreaSqm
+          ? inputs.netDevelopableAreaSqm
+          : null,
     },
-    geometry: {
-      parcelId: inputs.parcelId,
-      grossAreaSqm: inputs.grossAreaSqm,
-      netDevelopableAreaSqm: inputs.netDevelopableAreaSqm,
+    environment: {
+      bal: inputs.environment.bushfireAttackLevel,
+      floodOverlay: inputs.environment.floodOverlay,
+      windRegion: null,
+      climateZone: null,
+      solarHours: null,
     },
-    massing: {
-      dwellingYield: result.totalLotsOrUnits,
-      grossFloorAreaSqm: result.totalGfaSqm,
-      netSaleableAreaSqm: result.totalNsaSqm,
-      storeys: inputs.storeys,
+    terrain: {
+      cutM3: Math.max(0, Math.round(inputs.earthworks.cutM3)),
+      fillM3: Math.max(0, Math.round(inputs.earthworks.fillM3)),
+      netBalanceM3: Math.round(inputs.earthworks.netSpoilM3),
+      fflAhdM: null,
+    },
+    design: {
+      yield: Math.max(0, Math.round(result.totalLotsOrUnits)),
+      gfaSqm: Math.max(0, Math.round(result.totalGfaSqm)),
+      nsaSqm: Math.max(0, Math.round(result.totalNsaSqm)),
+      siteCoveragePct: null,
+      heightM: null,
+      storeys: Math.max(1, Math.round(inputs.storeys)),
+      carBays: Math.max(0, Math.round(result.totalCarBays)),
+      chosenOption: null,
     },
     feasibility: {
-      grossRealisationAud: Math.round(result.grossRealisationAud),
-      totalDevelopmentCostAud: Math.round(result.totalDevelopmentCostAud),
-      constructionCostPerSqmAud: Math.round(result.costPerSqmGfaAud),
-      residualLandValueAud: Math.round(rlvAud),
-      devMarginPct: Number(result.devMarginPct.toFixed(2)),
-      equityIrrPct: result.equityIrrPct !== null ? Number(result.equityIrrPct.toFixed(2)) : null,
+      grvAud: Math.round(result.grossRealisationAud),
+      tdcAud: Math.round(result.totalDevelopmentCostAud),
+      buildCostPerSqmAud:
+        typeof buildRate === 'number' && Number.isFinite(buildRate) && buildRate >= 0
+          ? Math.round(buildRate)
+          : null,
+      rlvAud: Math.round(rlvAud),
+      marginPct: Number(result.devMarginPct.toFixed(2)),
     },
+    documents: {
+      items: [],
+    },
+    learning: {
+      completedSkills: [],
+    },
+    provenance: {},
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], {
     type: 'application/json;charset=utf-8',
