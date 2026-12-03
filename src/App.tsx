@@ -10,7 +10,8 @@ import {
   Undo2,
   User,
 } from 'lucide-react';
-import { useOSBridge } from './bridge/useOSBridge';
+import type { OsPatchRejectedMessageV2 } from './bridge/types';
+import { formatPatchRejectedNotice, useOSBridge } from './bridge/useOSBridge';
 import { AuthScreen } from './components/AuthScreen';
 import { CashflowTaxView } from './components/CashflowTaxView';
 import { DealDropView } from './components/DealDropView';
@@ -153,6 +154,8 @@ export function App() {
   const past = useFeasoStore((s) => s.past);
   const future = useFeasoStore((s) => s.future);
   const embeddedInOS = useFeasoStore((s) => s.embeddedInOS);
+  const osProject = useFeasoStore((s) => s.osProject);
+  const userEditSeq = useFeasoStore((s) => s.userEditSeq);
 
   const setTabStore = useFeasoStore((s) => s.setTab);
   const setDensity = useFeasoStore((s) => s.setDensity);
@@ -252,16 +255,49 @@ export function App() {
     [showNotice],
   );
 
-  // Wire @devaware/os-bridge (theme sync, project sync, single-use SSO handoff, REQUEST_AUTH)
-  const { openCompanionApp, requestAuth } = useOSBridge({
+  const handleBridgePatchRejected = useCallback(
+    (rejection: OsPatchRejectedMessageV2) => {
+      showNotice(formatPatchRejectedNotice(rejection), 'warn');
+    },
+    [showNotice],
+  );
+
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+
+  const handleSignOutToGuest = useCallback(() => {
+    signOutUser();
+    clearPrivateEnterpriseData();
+    clearPersistedDraft();
+    loadPreset(createVicApartmentsPreset(), false);
+    const guestSession = getOrCreateLocalGuestSession();
+    setBlockedNotice(null);
+    setSavedDeals([]);
+    setDealId('');
+    updateBrowserUrl({ dealId: '' }, false);
+    setSession(guestSession);
+    showNotice('Signed out. Returned to Local Workspace.', 'ok');
+  }, [clearPrivateEnterpriseData, loadPreset, setDealId, showNotice]);
+
+  const handleBridgeAuthSignOut = useCallback(() => {
+    if (sessionRef.current.isGuest) return;
+    handleSignOutToGuest();
+  }, [handleSignOutToGuest]);
+
+  // Wire @development-awareness/lab-contract bridge (theme sync, project sync, SSO, sign-out, rejections)
+  const { openCompanionApp, requestAuth, pushFeasibilityNow } = useOSBridge({
     inputs,
     result: derived.cashflow,
     rlvAud: derived.reverseSolve.rlv.rlvAud,
+    osProject,
+    userEditSeq,
     onInboundProject: applyEcosystemSync,
     onBridgeModeChange: setEmbeddedInOS,
     onThemeChange: handleBridgeTheme,
     onAuthSession: handleBridgeAuthSession,
     onAuthError: handleBridgeAuthError,
+    onAuthSignOut: handleBridgeAuthSignOut,
+    onPatchRejected: handleBridgePatchRejected,
   });
 
   const handleRequestAuth = useCallback(
@@ -344,7 +380,7 @@ export function App() {
         if (requestedId) {
           const ownDeal = await getPrivateDealById(activeSession, requestedId);
           if (ownDeal) {
-            loadSavedDeal(ownDeal);
+            loadSavedDeal(ownDeal, false);
             setBlockedNotice(null);
           } else {
             // Strict Private Data Wall: strip foreign/unknown ID from URL and refuse access
@@ -372,20 +408,6 @@ export function App() {
   useEffect(() => {
     void refreshUserDeals(session);
   }, [session, refreshUserDeals]);
-
-  const handleSignOutToGuest = useCallback(() => {
-    signOutUser();
-    clearPrivateEnterpriseData();
-    clearPersistedDraft();
-    loadPreset(createVicApartmentsPreset());
-    const guestSession = getOrCreateLocalGuestSession();
-    setBlockedNotice(null);
-    setSavedDeals([]);
-    setDealId('');
-    updateBrowserUrl({ dealId: '' }, false);
-    setSession(guestSession);
-    showNotice('Signed out. Returned to Local Workspace.', 'ok');
-  }, [clearPrivateEnterpriseData, loadPreset, setDealId, showNotice]);
 
   // Strict single-execution idempotent Save Feasibility handler
   const handleSaveDeal = async () => {
@@ -995,6 +1017,7 @@ export function App() {
         {activeTab === 'deal' && (
           <DealDropView
             onOpenCompanion={openCompanionApp}
+            onPushFeasibilityAnyway={pushFeasibilityNow}
             onOpenIntel={() => setIntelOpen(true)}
             onNotice={showNotice}
             onRequestAuth={handleRequestAuth}

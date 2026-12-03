@@ -5,13 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "verify:contract": "node vendor/lab-contract/scripts/verify-manifest.mjs --check",
+    "build": "npm run verify:contract && tsc -b && vite build",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "lint": "oxlint src api tests",
     "preview": "vite preview",
     "test": "vitest run"
   },
   "dependencies": {
+    "@development-awareness/lab-contract": "file:./vendor/lab-contract",
     "exceljs": "^4.4.0",
     "fflate": "^0.8.2",
     "jspdf": "^3.0.1",

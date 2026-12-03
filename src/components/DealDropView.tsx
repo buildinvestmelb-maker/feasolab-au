@@ -28,6 +28,10 @@ import type {
   SCurveShape,
   UnitMixItem,
 } from '../engine/types';
+import {
+  FEASO_PUSH_FEASIBILITY_WHILE_DIVERGED,
+  getFeasoWhatIfDivergences,
+} from '../bridge/protocol';
 import type { CompanionAppId } from '../bridge/types';
 import {
   applyAcceptedProposals,
@@ -40,6 +44,7 @@ import { NumericInput } from './NumericInput';
 
 interface DealDropViewProps {
   onOpenCompanion: (appId: CompanionAppId) => void;
+  onPushFeasibilityAnyway?: () => boolean;
   onOpenIntel: () => void;
   onNotice: (text: string, tone?: 'ok' | 'warn' | 'danger') => void;
   onRequestAuth: (reason?: string) => void;
@@ -47,6 +52,7 @@ interface DealDropViewProps {
 
 export function DealDropView({
   onOpenCompanion,
+  onPushFeasibilityAnyway,
   onOpenIntel,
   onNotice,
   onRequestAuth,
@@ -56,6 +62,9 @@ export function DealDropView({
   const density = useFeasoStore((s) => s.density);
   const embeddedInOS = useFeasoStore((s) => s.embeddedInOS);
   const lastSyncedApp = useFeasoStore((s) => s.lastSyncedApp);
+  const osProject = useFeasoStore((s) => s.osProject);
+  const resetUnownedInputsToOsProject = useFeasoStore((s) => s.resetUnownedInputsToOsProject);
+  const whatIfDivergences = embeddedInOS ? getFeasoWhatIfDivergences(inputs, osProject) : [];
   const updateInputs = useFeasoStore((s) => s.updateInputs);
   const replaceInputs = useFeasoStore((s) => s.replaceInputs);
   const loadPreset = useFeasoStore((s) => s.loadPreset);
@@ -83,10 +92,13 @@ export function DealDropView({
     count: number;
   } | null>(null);
   const [showMixEditor, setShowMixEditor] = useState(false);
+  const [lastManualPushKey, setLastManualPushKey] = useState<string | null>(null);
+  const lastManualPushKeyRef = useRef<string | null>(null);
 
   const stage0 = inputs.stages[0];
   const cf = derived.cashflow;
   const qsAudit = derived.qsAudit;
+  const currentManualPushKey = `${osProject?.identity.id ?? ''}:${inputs.state}:${inputs.storeys}:${stage0?.gfaSqm ?? 0}:${stage0?.constructionRatePerSqmAud ?? 0}:${Math.round(cf.totalDevelopmentCostAud)}:${Math.round(cf.grossRealisationAud)}:${Math.round(derived.reverseSolve.rlv.rlvAud)}`;
   const activeMix: UnitMixItem[] =
     inputs.unitMix && inputs.unitMix.length > 0 ? inputs.unitMix : buildDefaultUnitMix(inputs);
 
@@ -307,12 +319,73 @@ export function DealDropView({
             </span>
           </div>
 
-          <div className="chip-row" aria-label="devaware-os companion links">
+          <div className="chip-row" aria-label="Lab Computer companion links">
             <span className="badge badge-neutral">
               {embeddedInOS
                 ? `OS BRIDGE LIVE${lastSyncedApp ? ` · ${lastSyncedApp}` : ''}`
                 : 'OS BRIDGE READY'}
             </span>
+            {embeddedInOS && osProject && (
+              whatIfDivergences.length > 0 ? (
+                <>
+                  <span
+                    className="badge badge-amber"
+                    title={`Local overrides (not written back to design/site): ${whatIfDivergences.join('; ')}`}
+                  >
+                    {FEASO_PUSH_FEASIBILITY_WHILE_DIVERGED
+                      ? `Local what-if (${whatIfDivergences.length})`
+                      : 'Local what-if, not saved to the project'}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      lastManualPushKeyRef.current = null;
+                      setLastManualPushKey(null);
+                      resetUnownedInputsToOsProject();
+                      onNotice('Reset site and design assumptions to the active Lab Computer project. Live feasibility sync resumed.', 'ok');
+                    }}
+                  >
+                    Reset to project
+                  </button>
+                  {!FEASO_PUSH_FEASIBILITY_WHILE_DIVERGED && onPushFeasibilityAnyway && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={lastManualPushKey === currentManualPushKey}
+                      onClick={() => {
+                        if (
+                          lastManualPushKeyRef.current === currentManualPushKey ||
+                          lastManualPushKey === currentManualPushKey
+                        ) {
+                          return;
+                        }
+                        const pushed = onPushFeasibilityAnyway();
+                        if (pushed) {
+                          lastManualPushKeyRef.current = currentManualPushKey;
+                          setLastManualPushKey(currentManualPushKey);
+                          onNotice(
+                            'Pushed feasibility snapshot to Lab Computer. Local GFA, storeys and state overrides remain local.',
+                            'ok',
+                          );
+                        } else {
+                          onNotice(
+                            'Could not push feasibility right now. Check the Lab Computer bridge connection and try again.',
+                            'warn',
+                          );
+                        }
+                      }}
+                    >
+                      Push anyway
+                    </button>
+                  )}
+                </>
+              ) : (
+                <span className="badge badge-ok" title="GFA, storeys and state match the active Lab Computer project">
+                  Project mirror
+                </span>
+              )
+            )}
             <button type="button" className="btn btn-sm" onClick={() => onOpenCompanion('cutsheet-au')}>
               CutSheet.lab
             </button>
@@ -322,11 +395,11 @@ export function DealDropView({
             <button type="button" className="btn btn-sm" onClick={() => onOpenCompanion('property-ai-academy')}>
               Academy.lab
             </button>
-            <button type="button" className="btn btn-sm" onClick={() => onOpenCompanion('formgen-au')}>
-              FormGen
+            <button type="button" className="btn btn-sm" onClick={() => onOpenCompanion('signcraft')}>
+              Sign.lab
             </button>
-            <button type="button" className="btn btn-sm" onClick={() => onOpenCompanion('enviro-sim-au')}>
-              EnviroSim
+            <button type="button" className="btn btn-sm" onClick={() => onOpenCompanion('site-hub')}>
+              Site Hub
             </button>
           </div>
         </div>
