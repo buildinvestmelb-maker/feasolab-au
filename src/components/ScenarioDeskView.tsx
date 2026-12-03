@@ -76,12 +76,20 @@ export function ScenarioDeskView({ onNotice, onRequestAuth }: ScenarioDeskViewPr
       setPrompt('');
       if (card.requiresAuth) {
         onRequestAuth(card.authNotice);
+      } else if (card.aiOff) {
+        onNotice(
+          card.authNotice ||
+            'AI is off. Deterministic feasibility, Monte Carlo, and exports remain available.',
+          'warn',
+        );
       } else if (card.quotaExceeded) {
         onNotice(
           card.authNotice ||
             'You have reached today’s AI usage limit. Deterministic feasibility and Monte Carlo remain unlimited.',
           'warn',
         );
+      } else if (card.authNotice) {
+        onNotice(card.authNotice, 'warn');
       }
     } catch (err) {
       setDeskError(err instanceof Error ? err.message : 'Enter a valid deal command.');
@@ -409,8 +417,16 @@ export function ScenarioDeskView({ onNotice, onRequestAuth }: ScenarioDeskViewPr
                   }}
                 >
                   <strong style={{ fontSize: 13.5 }}>{card.headline}</strong>
-                  <span className="badge badge-neutral">{card.provider}</span>
+                  <span className="badge badge-neutral">
+                    {card.aiOff ? 'AI is off · solver' : card.provider}
+                  </span>
                 </div>
+
+                {card.authNotice && (
+                  <div className="banner banner-warn" role="status" style={{ fontSize: 12 }}>
+                    <span>{card.authNotice}</span>
+                  </div>
+                )}
 
                 <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 3 }}>
                   {card.bullets.map((b, i) => (

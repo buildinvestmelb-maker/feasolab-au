@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import authExchangeHandler from '../api/auth-exchange';
 import aiDealDeskHandler from '../api/ai-deal-desk';
 import aiExtractHandler from '../api/ai-extract';
-import { guardAiRequest } from '../api/_lib/aiAuthGuard';
+import {
+  AI_AUTH_UNCONFIGURED_ERROR,
+  AI_OFF_ERROR,
+  guardAiRequest,
+} from '../api/_lib/aiAuthGuard';
 import {
   __resetTestMemoryVault,
   applySupabaseSession,
@@ -221,8 +225,19 @@ describe('Vercel API — /api/auth-exchange single-use OS Bridge SSO', () => {
   });
 });
 
-describe('Vercel API — api/_lib/aiAuthGuard & AI endpoint wiring', () => {
+describe('Vercel API — api/_lib/aiAuthGuard & AI endpoint fail-closed behavior', () => {
   const savedEnv: Record<string, string | undefined> = {};
+
+  function configureSupabase(dailyLimit?: string) {
+    process.env.SUPABASE_URL = 'https://example-lab.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'anon-key-test';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test';
+    if (dailyLimit !== undefined) {
+      process.env.AI_DAILY_LIMIT = dailyLimit;
+    } else {
+      delete process.env.AI_DAILY_LIMIT;
+    }
+  }
 
   beforeEach(() => {
     for (const k of ENV_KEYS) {
@@ -241,21 +256,149 @@ describe('Vercel API — api/_lib/aiAuthGuard & AI endpoint wiring', () => {
     vi.restoreAllMocks();
   });
 
-  it('gracefully passes through when Supabase env vars are not configured', async () => {
-    const res = createMockRes();
-    const result = await guardAiRequest({ headers: {} }, res);
-    expect(result).toEqual({ allowed: true, mode: 'unconfigured' });
-    expect(res.body).toBeUndefined();
+  it('checks provider key first and returns ai_off without reading or writing da_ai_usage_daily on both routes', async () => {
+    configureSupabase('25');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const deskRes = createMockRes();
+    await aiDealDeskHandler(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer valid-jwt' },
+        body: { prompt: 'Build compound optimal blueprint', summary: {} },
+      },
+      deskRes,
+    );
+    expect(deskRes.statusCode).toBe(503);
+    expect(deskRes.headers['cache-control']).toBe('no-store');
+    expect(deskRes.body).toEqual({
+      status: 'ai_off',
+      aiOff: true,
+      error: AI_OFF_ERROR,
+    });
+
+    const extractRes = createMockRes();
+    await aiExtractHandler(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer valid-jwt' },
+        body: { fileName: 'im.pdf', segments: [{ citation: 'Page 1', text: 'Land $5m' }] },
+      },
+      extractRes,
+    );
+    expect(extractRes.statusCode).toBe(503);
+    expect(extractRes.headers['cache-control']).toBe('no-store');
+    expect(extractRes.body).toEqual({
+      status: 'ai_off',
+      aiOff: true,
+      error: AI_OFF_ERROR,
+    });
+
+    // Zero calls to Supabase auth, da_ai_usage_daily, or any AI provider
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('refuses when Supabase sign-in is not configured instead of running unchecked on both routes', async () => {
+    process.env.OPENAI_API_KEY = 'sk-test-provider-key';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const guardRes = createMockRes();
+    const guardResult = await guardAiRequest({ headers: {} }, guardRes);
+    expect(guardResult).toEqual({
+      allowed: false,
+      status: 503,
+      reason: 'auth_unconfigured',
+    });
+    expect(guardRes.statusCode).toBe(503);
+    expect(guardRes.body).toEqual({
+      status: 'auth_unconfigured',
+      authUnconfigured: true,
+      error: AI_AUTH_UNCONFIGURED_ERROR,
+    });
+
+    const deskRes = createMockRes();
+    await aiDealDeskHandler(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer any-token' },
+        body: { prompt: 'Build compound optimal blueprint', summary: {} },
+      },
+      deskRes,
+    );
+    expect(deskRes.statusCode).toBe(503);
+    expect(deskRes.body).toEqual({
+      status: 'auth_unconfigured',
+      authUnconfigured: true,
+      error: AI_AUTH_UNCONFIGURED_ERROR,
+    });
+
+    const extractRes = createMockRes();
+    await aiExtractHandler(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer any-token' },
+        body: { fileName: 'im.pdf', segments: [{ citation: 'Page 1', text: 'Land $5m' }] },
+      },
+      extractRes,
+    );
+    expect(extractRes.statusCode).toBe(503);
+    expect(extractRes.body).toEqual({
+      status: 'auth_unconfigured',
+      authUnconfigured: true,
+      error: AI_AUTH_UNCONFIGURED_ERROR,
+    });
+
+    // Must never call upstream AI provider or DB unchecked
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('treats AI_DAILY_LIMIT=0 as ai_off without reading or writing da_ai_usage_daily on both routes', async () => {
+    process.env.OPENAI_API_KEY = 'sk-test-provider-key';
+    configureSupabase('0');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const deskRes = createMockRes();
+    await aiDealDeskHandler(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer valid-jwt' },
+        body: { prompt: 'Build compound optimal blueprint', summary: {} },
+      },
+      deskRes,
+    );
+    expect(deskRes.statusCode).toBe(503);
+    expect(deskRes.body).toEqual({
+      status: 'ai_off',
+      aiOff: true,
+      error: AI_OFF_ERROR,
+    });
+
+    const extractRes = createMockRes();
+    await aiExtractHandler(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer valid-jwt' },
+        body: { fileName: 'im.pdf', segments: [{ citation: 'Page 1', text: 'Land $5m' }] },
+      },
+      extractRes,
+    );
+    expect(extractRes.statusCode).toBe(503);
+    expect(extractRes.body).toEqual({
+      status: 'ai_off',
+      aiOff: true,
+      error: AI_OFF_ERROR,
+    });
+
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('returns 401 with requiresAuth: true when Authorization Bearer header is missing or invalid', async () => {
-    process.env.SUPABASE_URL = 'https://example-lab.supabase.co';
-    process.env.SUPABASE_ANON_KEY = 'anon-key-test';
-    process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test';
+    process.env.OPENAI_API_KEY = 'sk-test-provider-key';
+    configureSupabase('25');
 
     const missingRes = createMockRes();
     const missingGuard = await guardAiRequest({ headers: {} }, missingRes);
-    expect(missingGuard).toEqual({ allowed: false, status: 401 });
+    expect(missingGuard).toEqual({ allowed: false, status: 401, reason: 'auth_required' });
     expect(missingRes.statusCode).toBe(401);
     expect(missingRes.body).toEqual({
       error: 'Sign in with your free Lab Account to use AI extraction and Deal Desk.',
@@ -270,7 +413,7 @@ describe('Vercel API — api/_lib/aiAuthGuard & AI endpoint wiring', () => {
       { headers: { authorization: 'Bearer bad.jwt.token' } },
       badRes,
     );
-    expect(badGuard).toEqual({ allowed: false, status: 401 });
+    expect(badGuard).toEqual({ allowed: false, status: 401, reason: 'auth_required' });
     expect(badRes.statusCode).toBe(401);
     expect(badRes.body).toEqual({
       error: 'Sign in with your free Lab Account to use AI extraction and Deal Desk.',
@@ -278,44 +421,62 @@ describe('Vercel API — api/_lib/aiAuthGuard & AI endpoint wiring', () => {
     });
   });
 
-  it('returns 429 with quotaExceeded: true when user reaches AI_DAILY_LIMIT', async () => {
-    process.env.SUPABASE_URL = 'https://example-lab.supabase.co';
-    process.env.SUPABASE_ANON_KEY = 'anon-key-test';
-    process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test';
-    process.env.AI_DAILY_LIMIT = '10';
+  it('returns 429 with quotaExceeded: true when user is over quota on both routes without calling AI provider', async () => {
+    process.env.OPENAI_API_KEY = 'sk-test-provider-key';
+    configureSupabase('10');
 
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input);
       if (url.endsWith('/auth/v1/user')) {
         return new Response(JSON.stringify({ id: 'user-quota-1' }), { status: 200 });
       }
-      if (url.includes('/rest/v1/da_ai_usage_daily')) {
+      if (url.includes('/rest/v1/da_ai_usage_daily') && init?.method === 'GET') {
         return new Response(JSON.stringify([{ request_count: 10 }]), { status: 200 });
       }
-      throw new Error(`Unexpected URL: ${url}`);
+      throw new Error(`Unexpected URL or write when over quota: ${init?.method} ${url}`);
     });
 
-    const res = createMockRes();
-    const result = await guardAiRequest(
-      { headers: { authorization: 'Bearer valid-jwt' } },
-      res,
+    const deskRes = createMockRes();
+    await aiDealDeskHandler(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer valid-jwt' },
+        body: { prompt: 'Build compound optimal blueprint', summary: {} },
+      },
+      deskRes,
     );
-    expect(result).toEqual({ allowed: false, status: 429 });
-    expect(res.statusCode).toBe(429);
-    expect(res.body).toEqual({
+    expect(deskRes.statusCode).toBe(429);
+    expect(deskRes.body).toEqual({
       error:
         'You have reached today’s AI usage limit. Deterministic feasibility and Monte Carlo remain unlimited.',
       quotaExceeded: true,
     });
+
+    const extractRes = createMockRes();
+    await aiExtractHandler(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer valid-jwt' },
+        body: { fileName: 'im.pdf', segments: [{ citation: 'Page 1', text: 'Land $5m' }] },
+      },
+      extractRes,
+    );
+    expect(extractRes.statusCode).toBe(429);
+    expect(extractRes.body).toEqual({
+      error:
+        'You have reached today’s AI usage limit. Deterministic feasibility and Monte Carlo remain unlimited.',
+      quotaExceeded: true,
+    });
+
+    // Only auth + GET quota checks per request (4 total), zero writes or OpenAI calls
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
-  it('allows authenticated requests under limit and increments da_ai_usage_daily', async () => {
-    process.env.SUPABASE_URL = 'https://example-lab.supabase.co';
-    process.env.SUPABASE_ANON_KEY = 'anon-key-test';
-    process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test';
-    process.env.AI_DAILY_LIMIT = '25';
+  it('normal path: verifies JWT, increments da_ai_usage_daily, and returns cloud-ai responses for both routes', async () => {
+    process.env.OPENAI_API_KEY = 'sk-test-provider-key';
+    configureSupabase('25');
 
-    let patchedBody: Record<string, unknown> | null = null;
+    let storedCount = 4;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input);
       if (url.endsWith('/auth/v1/user')) {
@@ -324,39 +485,101 @@ describe('Vercel API — api/_lib/aiAuthGuard & AI endpoint wiring', () => {
       if (url.includes('/rest/v1/da_ai_usage_daily') && init?.method === 'GET') {
         expect(url).toContain('user_id=eq.user-ok-1');
         expect(url).toContain('app_id=eq.feasolab-au');
-        return new Response(JSON.stringify([{ request_count: 4 }]), { status: 200 });
+        return new Response(JSON.stringify([{ request_count: storedCount }]), { status: 200 });
       }
       if (url.includes('/rest/v1/da_ai_usage_daily') && init?.method === 'PATCH') {
-        patchedBody = JSON.parse(String(init.body)) as Record<string, unknown>;
-        return new Response(JSON.stringify([{ request_count: 5 }]), { status: 200 });
+        const body = JSON.parse(String(init.body)) as { request_count: number };
+        storedCount = body.request_count;
+        return new Response(JSON.stringify([{ request_count: storedCount }]), { status: 200 });
+      }
+      if (url === 'https://api.openai.com/v1/chat/completions') {
+        const reqBody = JSON.parse(String(init?.body)) as { response_format?: { type?: string } };
+        if (reqBody.response_format?.type === 'json_object') {
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      fields: [
+                        {
+                          fieldKey: 'landPriceAud',
+                          value: 5000000,
+                          citation: 'Page 1',
+                          proofSnippet: 'Land $5m',
+                          confidence: 'high',
+                        },
+                      ],
+                      riskFlags: [],
+                    }),
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: 'Defer land settlement 12 months to lift margin above 20%.',
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
       }
       throw new Error(`Unexpected URL: ${url}`);
     });
 
-    const res = createMockRes();
-    const result = await guardAiRequest(
-      { headers: { Authorization: 'Bearer valid-jwt' } },
-      res,
+    const deskRes = createMockRes();
+    await aiDealDeskHandler(
+      {
+        method: 'POST',
+        headers: { Authorization: 'Bearer valid-jwt' },
+        body: { prompt: 'Build compound optimal blueprint', summary: { devMarginPct: 18.4 } },
+      },
+      deskRes,
     );
-    expect(result).toEqual({
-      allowed: true,
-      mode: 'authenticated',
-      userId: 'user-ok-1',
-      usageCount: 5,
-      dailyLimit: 25,
+    expect(deskRes.statusCode).toBe(200);
+    expect(deskRes.body).toEqual({
+      provider: 'cloud-ai',
+      note: 'Defer land settlement 12 months to lift margin above 20%.',
     });
-    expect(patchedBody).toEqual(
-      expect.objectContaining({
-        request_count: 5,
-        updated_at: expect.any(String),
-      }),
+    expect(storedCount).toBe(5);
+
+    const extractRes = createMockRes();
+    await aiExtractHandler(
+      {
+        method: 'POST',
+        headers: { Authorization: 'Bearer valid-jwt' },
+        body: { fileName: 'im.pdf', segments: [{ citation: 'Page 1', text: 'Land $5m' }] },
+      },
+      extractRes,
     );
+    expect(extractRes.statusCode).toBe(200);
+    expect(extractRes.body).toEqual({
+      provider: 'cloud-ai',
+      fields: [
+        {
+          fieldKey: 'landPriceAud',
+          value: 5000000,
+          citation: 'Page 1',
+          proofSnippet: 'Land $5m',
+          confidence: 'high',
+        },
+      ],
+      riskFlags: [],
+    });
+    expect(storedCount).toBe(6);
   });
 
-  it('enforces auth guard inside both /api/ai-extract and /api/ai-deal-desk handlers', async () => {
-    process.env.SUPABASE_URL = 'https://example-lab.supabase.co';
-    process.env.SUPABASE_ANON_KEY = 'anon-key-test';
-    process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test';
+  it('enforces auth guard inside both /api/ai-extract and /api/ai-deal-desk handlers when AI is enabled', async () => {
+    process.env.OPENAI_API_KEY = 'sk-test-provider-key';
+    configureSupabase('25');
 
     const extractRes = createMockRes();
     await aiExtractHandler(
@@ -383,12 +606,51 @@ describe('Vercel API — api/_lib/aiAuthGuard & AI endpoint wiring', () => {
     expect((deskRes.body as { requiresAuth?: boolean }).requiresAuth).toBe(true);
   });
 
-  it('passes active Supabase access token from client AI calls and flags 401 requiresAuth cleanly', async () => {
+  it('passes active Supabase access token and surfaces ai_off, 401 requiresAuth, and 429 quotaExceeded calmly in client calls', async () => {
     const inputs = createVicApartmentsPreset();
     const cf = runCashflowModel(inputs);
     const audit = runLenderCreditAudit(inputs, cf);
 
-    // 1. Unauthenticated -> 401 requiresAuth surfaced while deterministic output stays intact
+    // 1. ai_off on /api/ai-deal-desk -> surfaces calm 'AI is off' notice instead of empty result
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: 'ai_off',
+          aiOff: true,
+          error: AI_OFF_ERROR,
+        }),
+        { status: 503, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    const offCard = await executeDealDeskCommand({
+      prompt: 'Build compound optimal blueprint',
+      inputs,
+      result: cf,
+      lenderAudit: audit,
+    });
+    expect(offCard.aiOff).toBe(true);
+    expect(offCard.authNotice).toContain('AI is off');
+    expect(offCard.bullets.length).toBeGreaterThan(0);
+
+    // 2. ai_off on /api/ai-extract -> surfaces calm 'AI is off' notice alongside local parser
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: 'ai_off',
+          aiOff: true,
+          error: AI_OFF_ERROR,
+        }),
+        { status: 503, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    const offCsv = new File(['Item,Value\nLand Price,$6,200,000'], 'sample-off.csv', {
+      type: 'text/csv',
+    });
+    const offParsed = await parseDealDocument(offCsv, inputs);
+    expect(offParsed.aiOff).toBe(true);
+    expect(offParsed.aiNotice).toContain('AI is off');
+
+    // 3. Unauthenticated -> 401 requiresAuth surfaced while deterministic output stays intact
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify({
@@ -407,7 +669,7 @@ describe('Vercel API — api/_lib/aiAuthGuard & AI endpoint wiring', () => {
     expect(unauthCard.requiresAuth).toBe(true);
     expect(unauthCard.bullets.length).toBeGreaterThan(0);
 
-    // 2. Signed in with Supabase session -> Authorization Bearer header sent on /api/ai-extract
+    // 4. Signed in with Supabase session -> Authorization Bearer header sent on /api/ai-extract
     applySupabaseSession({
       access_token: 'supa-bearer-123',
       refresh_token: 'supa-refresh-123',
@@ -435,5 +697,106 @@ describe('Vercel API — api/_lib/aiAuthGuard & AI endpoint wiring', () => {
     expect(capturedAuthHeader).toBe('Bearer supa-bearer-123');
     expect(parsed.aiQuotaExceeded).toBe(true);
     expect(parsed.proposals.some((p) => p.fieldKey === 'landPriceAud')).toBe(true);
+  });
+
+  it('shows a calm AI is off message on every Feaso.lab AI button surface (ScenarioDeskView, IntelligenceDrawer, DealDropView)', async () => {
+    const React = await import('react');
+    const { act } = await import('react');
+    const { createRoot } = await import('react-dom/client');
+    const { ScenarioDeskView } = await import('../src/components/ScenarioDeskView');
+    const { IntelligenceDrawer } = await import('../src/components/IntelligenceDrawer');
+    const { DealDropView } = await import('../src/components/DealDropView');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({ status: 'ai_off', aiOff: true, error: AI_OFF_ERROR }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } },
+        ),
+    );
+
+    const originalActEnv = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean })
+      .IS_REACT_ACT_ENVIRONMENT;
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      // 1. ScenarioDeskView — Command-First AI Deal Desk quick command button
+      const deskNotices: string[] = [];
+      await act(async () => {
+        root.render(
+          React.createElement(ScenarioDeskView, {
+            onNotice: (text) => deskNotices.push(text),
+            onRequestAuth: () => {},
+          }),
+        );
+      });
+      const quickChip = container.querySelector<HTMLButtonElement>('.chip');
+      expect(quickChip).not.toBeNull();
+      await act(async () => {
+        quickChip!.click();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(container.querySelector('[role="status"]')?.textContent).toContain('AI is off');
+      expect(deskNotices.some((n) => n.includes('AI is off'))).toBe(true);
+
+      // 2. IntelligenceDrawer — AI Command tab quick button
+      const drawerNotices: string[] = [];
+      await act(async () => {
+        root.render(
+          React.createElement(IntelligenceDrawer, {
+            open: true,
+            onClose: () => {},
+            onNotice: (text) => drawerNotices.push(text),
+            onRequestAuth: () => {},
+          }),
+        );
+      });
+      const cmdTabBtn = container.querySelector<HTMLButtonElement>('#intel-tab-command');
+      await act(async () => {
+        cmdTabBtn!.click();
+      });
+      const drawerChip = container.querySelector<HTMLButtonElement>('.drawer .chip-row .chip');
+      expect(drawerChip).not.toBeNull();
+      await act(async () => {
+        drawerChip!.click();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(container.querySelector('[role="status"]')?.textContent).toContain('AI is off');
+      expect(drawerNotices.some((n) => n.includes('AI is off'))).toBe(true);
+
+      // 3. DealDropView — Zero-Entry AI Document Extraction button
+      const dropNotices: string[] = [];
+      await act(async () => {
+        root.render(
+          React.createElement(DealDropView, {
+            onNotice: (text) => dropNotices.push(text),
+            onOpenIntel: () => {},
+            onOpenCompanion: () => {},
+            onRequestAuth: () => {},
+          }),
+        );
+      });
+      const sampleBtn = container.querySelector<HTMLButtonElement>('#load-sample-im-btn');
+      expect(sampleBtn).not.toBeNull();
+      await act(async () => {
+        sampleBtn!.click();
+        await new Promise((r) => setTimeout(r, 30));
+      });
+      expect(container.querySelector('[role="status"]')?.textContent).toContain('AI is off');
+      expect(dropNotices.some((n) => n.includes('AI is off'))).toBe(true);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
+        originalActEnv;
+    }
   });
 });

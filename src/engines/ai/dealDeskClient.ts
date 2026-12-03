@@ -44,6 +44,7 @@ export interface DealDeskActionCard {
     peakEquityBefore: number;
     peakEquityAfter: number;
   };
+  aiOff?: boolean;
   requiresAuth?: boolean;
   quotaExceeded?: boolean;
   authNotice?: string;
@@ -315,6 +316,7 @@ export async function executeDealDeskCommand(params: {
   }
 
   let provider: DealDeskActionCard['provider'] = 'deterministic-solver';
+  let aiOff = false;
   let requiresAuth = false;
   let quotaExceeded = false;
   let authNotice: string | undefined;
@@ -365,9 +367,40 @@ export async function executeDealDeskCommand(params: {
           quotaBody.error ||
           'You have reached today’s AI usage limit. Deterministic feasibility and Monte Carlo remain unlimited.';
       }
+    } else if (resp.status === 503) {
+      const statusBody = (await resp.json().catch(() => ({}))) as {
+        status?: string;
+        aiOff?: boolean;
+        authUnconfigured?: boolean;
+        error?: string;
+      };
+      if (
+        statusBody.status === 'ai_off' ||
+        statusBody.aiOff ||
+        statusBody.status === 'auth_unconfigured' ||
+        statusBody.authUnconfigured
+      ) {
+        aiOff = true;
+        authNotice =
+          statusBody.error ||
+          'AI is off. Deterministic feasibility, Monte Carlo, and exports remain available.';
+      } else if (statusBody.error) {
+        authNotice = statusBody.error;
+      }
     } else if (resp.ok) {
-      const data = (await resp.json()) as { provider?: string; note?: string };
-      if (data.provider === 'cloud-ai' && data.note) {
+      const data = (await resp.json()) as {
+        status?: string;
+        aiOff?: boolean;
+        error?: string;
+        provider?: string;
+        note?: string;
+      };
+      if (data.status === 'ai_off' || data.aiOff) {
+        aiOff = true;
+        authNotice =
+          data.error ||
+          'AI is off. Deterministic feasibility, Monte Carlo, and exports remain available.';
+      } else if (data.provider === 'cloud-ai' && data.note) {
         provider = 'cloud-ai+solver';
         bullets = [...bullets, data.note];
       }
@@ -397,6 +430,7 @@ export async function executeDealDeskCommand(params: {
     proposedInputs,
     scenarioName,
     deltaSummary,
+    ...(aiOff ? { aiOff: true } : {}),
     ...(requiresAuth ? { requiresAuth: true } : {}),
     ...(quotaExceeded ? { quotaExceeded: true } : {}),
     ...(authNotice ? { authNotice } : {}),
