@@ -1,6 +1,15 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  __resetOriginGuardForTests,
+  __setBridgeEnvOverrideForTests,
+  buildFrameAncestorsCsp,
+  isAllowedHostOrigin,
+  parseExtraOrigins,
+} from '../src/bridge/originGuard';
 import type { CompanionAppId } from '../src/bridge/types';
 import { isHostToChildMessage, useOSBridge } from '../src/bridge/useOSBridge';
 import {
@@ -18,8 +27,19 @@ import {
   extractSafeFileExtension,
 } from '../src/utils/activity';
 
+const DESKTOP_ORIGIN_WWW = 'https://www.developmentawareness.com';
+const DESKTOP_ORIGIN_APEX = 'https://developmentawareness.com';
+
+function setReferrer(url: string): void {
+  Object.defineProperty(document, 'referrer', {
+    configurable: true,
+    value: url,
+  });
+}
+
 describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and companion handoffs', () => {
   const originalParentDescriptor = Object.getOwnPropertyDescriptor(window, 'parent');
+  const originalReferrerDescriptor = Object.getOwnPropertyDescriptor(document, 'referrer');
   const originalSendBeaconDescriptor = Object.getOwnPropertyDescriptor(navigator, 'sendBeacon');
   const actEnv = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
   let prevActEnv: boolean | undefined;
@@ -29,6 +49,8 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
     actEnv.IS_REACT_ACT_ENVIRONMENT = true;
     __resetTestMemoryVault();
     __resetActivityForTests();
+    __resetOriginGuardForTests();
+    setReferrer('');
     signOutUser();
     window.sessionStorage.clear();
     window.localStorage.removeItem(THEME_STORAGE_KEY);
@@ -38,8 +60,14 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
 
   afterEach(() => {
     actEnv.IS_REACT_ACT_ENVIRONMENT = prevActEnv;
+    __resetOriginGuardForTests();
     if (originalParentDescriptor) {
       Object.defineProperty(window, 'parent', originalParentDescriptor);
+    }
+    if (originalReferrerDescriptor) {
+      Object.defineProperty(document, 'referrer', originalReferrerDescriptor);
+    } else {
+      setReferrer('');
     }
     if (originalSendBeaconDescriptor) {
       Object.defineProperty(navigator, 'sendBeacon', originalSendBeaconDescriptor);
@@ -66,12 +94,14 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
     expect(isHostToChildMessage(null)).toBe(false);
   });
 
-  it('synchronizes theme, companion handoffs, REQUEST_AUTH, and OS_AUTH_HANDOFF SSO session seamlessly', async () => {
+  it('synchronizes theme, companion handoffs, REQUEST_AUTH, and OS_AUTH_HANDOFF SSO session strictly with exact desktop origins', async () => {
     const postMessage = vi.fn();
+    const mockParent = { postMessage } as unknown as Window;
     Object.defineProperty(window, 'parent', {
       configurable: true,
-      value: { postMessage },
+      value: mockParent,
     });
+    setReferrer(`${DESKTOP_ORIGIN_WWW}/computer`);
 
     const inputs = createVicApartmentsPreset();
     const result = runCashflowModel(inputs);
@@ -111,14 +141,15 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
     expect(onBridgeModeChange).toHaveBeenCalledWith(true);
     expect(postMessage).toHaveBeenCalledWith(
       { type: 'APP_READY', appId: 'feasolab-au', version: '1.0.0' },
-      '*',
+      DESKTOP_ORIGIN_WWW,
     );
 
-    // Live theme switch: dark -> light via OS_THEME_SYNC
+    // Live theme switch: dark -> light via OS_THEME_SYNC from exact desktop origin
     act(() => {
       window.dispatchEvent(
         new MessageEvent('message', {
-          origin: 'https://development-awareness-website.vercel.app',
+          origin: DESKTOP_ORIGIN_WWW,
+          source: mockParent,
           data: { type: 'OS_THEME_SYNC', theme: 'light' },
         }),
       );
@@ -128,11 +159,12 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
     expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
 
-    // Live theme switch: light -> dark via OS_THEME_SYNC
+    // Live theme switch: light -> dark via apex desktop origin
     act(() => {
       window.dispatchEvent(
         new MessageEvent('message', {
-          origin: 'https://development-awareness-website.vercel.app',
+          origin: DESKTOP_ORIGIN_APEX,
+          source: mockParent,
           data: { type: 'OS_THEME_SYNC', theme: 'dark' },
         }),
       );
@@ -142,7 +174,7 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
     expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
 
-    // Outgoing REQUEST_AUTH to Lab OS host
+    // Outgoing REQUEST_AUTH to exact verified desktop origin
     postMessage.mockClear();
     act(() => {
       triggerRequestAuth?.('Sign in with your free Lab Account to use AI extraction and Deal Desk.');
@@ -153,7 +185,7 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
         appId: 'feasolab-au',
         reason: 'Sign in with your free Lab Account to use AI extraction and Deal Desk.',
       },
-      'https://development-awareness-website.vercel.app',
+      DESKTOP_ORIGIN_APEX,
     );
 
     // Embedded emitActivity relays APP_ACTIVITY and strips PII keys
@@ -172,7 +204,7 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
         target: 'cloud',
         meta: { storage: 'cloud', state: 'VIC' },
       },
-      'https://development-awareness-website.vercel.app',
+      DESKTOP_ORIGIN_APEX,
     );
 
     // Incoming OS_AUTH_HANDOFF consumes code via /api/auth-exchange strictly once and activates Cloud Vault
@@ -192,14 +224,15 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
     await act(async () => {
       window.dispatchEvent(
         new MessageEvent('message', {
-          origin: 'https://development-awareness-website.vercel.app',
+          origin: DESKTOP_ORIGIN_APEX,
+          source: mockParent,
           data: { type: 'OS_AUTH_HANDOFF', handoffCode },
         }),
       );
-      // Rapid duplicate message with same code must not double-exchange
       window.dispatchEvent(
         new MessageEvent('message', {
-          origin: 'https://development-awareness-website.vercel.app',
+          origin: DESKTOP_ORIGIN_APEX,
+          source: mockParent,
           data: { type: 'OS_AUTH_HANDOFF', handoffCode },
         }),
       );
@@ -249,7 +282,7 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
           appId: target,
           sourceAppId: 'feasolab-au',
         }),
-        'https://development-awareness-website.vercel.app',
+        DESKTOP_ORIGIN_APEX,
       );
       expect(postMessage).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -257,7 +290,7 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
           level: 'info',
           title: `Handoff to ${target}`,
         }),
-        'https://development-awareness-website.vercel.app',
+        DESKTOP_ORIGIN_APEX,
       );
     }
 
@@ -265,6 +298,177 @@ describe('Lab Computer OS Bridge — live theme sync, SSO handoff, activity, and
       root.unmount();
     });
     hostEl.remove();
+  });
+
+  it('sends nothing to an untrusted framing page, drops oversized/flooded messages with logging, and supports referrer-stripped OS_INIT', async () => {
+    vi.useFakeTimers();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const postMessage = vi.fn();
+    const mockParent = { postMessage } as unknown as Window;
+    Object.defineProperty(window, 'parent', {
+      configurable: true,
+      value: mockParent,
+    });
+    setReferrer('https://evil.example/frame');
+
+    const inputs = createVicApartmentsPreset();
+    const result = runCashflowModel(inputs);
+    const rlvAud = solveResidualLandValue(inputs).rlvAud;
+
+    const onInboundProject = vi.fn();
+    const onThemeChange = vi.fn();
+    let triggerAuth: ((reason?: string) => void) | null = null;
+
+    function Harness() {
+      const { requestAuth } = useOSBridge({
+        inputs,
+        result,
+        rlvAud,
+        onInboundProject,
+        onBridgeModeChange: () => {},
+        onThemeChange,
+      });
+      triggerAuth = requestAuth;
+      return null;
+    }
+
+    const hostEl = document.createElement('div');
+    document.body.appendChild(hostEl);
+    const root = createRoot(hostEl);
+
+    try {
+      act(() => {
+        root.render(createElement(Harness));
+        vi.advanceTimersByTime(500);
+        triggerAuth?.('should not send');
+        emitActivity('deal_saved', 'cloud');
+      });
+
+      // Untrusted parent receives NOTHING (no APP_READY, no PROJECT_PATCH, no REQUEST_AUTH, no APP_ACTIVITY)
+      expect(postMessage).not.toHaveBeenCalled();
+
+      // Messages from untrusted origins (including vercel.app) are dropped and logged, never applied
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            origin: 'https://evil.example',
+            source: mockParent,
+            data: { type: 'OS_THEME_SYNC', theme: 'light' },
+          }),
+        );
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            origin: 'https://development-awareness-website.vercel.app',
+            source: mockParent,
+            data: { type: 'OS_THEME_SYNC', theme: 'light' },
+          }),
+        );
+      });
+      expect(onThemeChange).not.toHaveBeenCalled();
+      expect(postMessage).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalled();
+
+      // Even if referrer was stripped, valid OS_INIT from exact desktop completes handshake once
+      warnSpy.mockClear();
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            origin: DESKTOP_ORIGIN_WWW,
+            source: mockParent,
+            data: { type: 'OS_INIT', theme: 'light', active: true },
+          }),
+        );
+      });
+      expect(onThemeChange).toHaveBeenCalledWith('light');
+      expect(postMessage).toHaveBeenCalledWith(
+        { type: 'APP_READY', appId: 'feasolab-au', version: '1.0.0' },
+        DESKTOP_ORIGIN_WWW,
+      );
+
+      // Oversized message (> 64 KiB) from allowed origin is dropped and logged, never applied
+      onInboundProject.mockClear();
+      warnSpy.mockClear();
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            origin: DESKTOP_ORIGIN_WWW,
+            source: mockParent,
+            data: {
+              type: 'OS_PROJECT_SYNC',
+              sourceAppId: 'homelab-au',
+              project: { id: 'p1', name: 'x'.repeat(70_000), location: { state: 'VIC' } },
+            },
+          }),
+        );
+      });
+      expect(onInboundProject).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledWith(
+        '[os-bridge] dropped message:',
+        'payload_too_large',
+        expect.objectContaining({ origin: DESKTOP_ORIGIN_WWW }),
+      );
+
+      // Flood (> 30 messages within 1000 ms) is dropped and logged, never applied
+      onThemeChange.mockClear();
+      warnSpy.mockClear();
+      vi.advanceTimersByTime(1_100);
+      act(() => {
+        for (let i = 0; i < 35; i += 1) {
+          window.dispatchEvent(
+            new MessageEvent('message', {
+              origin: DESKTOP_ORIGIN_WWW,
+              source: mockParent,
+              data: { type: 'OS_THEME_SYNC', theme: i % 2 === 0 ? 'light' : 'dark' },
+            }),
+          );
+        }
+      });
+      expect(onThemeChange).toHaveBeenCalledTimes(30);
+      expect(warnSpy).toHaveBeenCalledWith(
+        '[os-bridge] dropped message:',
+        'rate_limit_exceeded',
+        expect.objectContaining({ origin: DESKTOP_ORIGIN_WWW, limit: 30 }),
+      );
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      hostEl.remove();
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores VITE_BRIDGE_EXTRA_ORIGINS in Vercel production and keeps vercel.json CSP aligned with originGuard', () => {
+    __setBridgeEnvOverrideForTests({
+      extraOriginsRaw: 'http://127.0.0.1:3000,https://*.vercel.app,*',
+      vercelEnv: 'preview',
+    });
+    expect(parseExtraOrigins()).toEqual(['http://127.0.0.1:3000']);
+    expect(isAllowedHostOrigin('http://127.0.0.1:3000')).toBe(true);
+    expect(isAllowedHostOrigin('https://anything.vercel.app')).toBe(false);
+    expect(buildFrameAncestorsCsp()).toBe(
+      "frame-ancestors 'self' https://www.developmentawareness.com https://developmentawareness.com http://127.0.0.1:3000",
+    );
+
+    // Defence in depth: Vercel production always ignores extra origins
+    __setBridgeEnvOverrideForTests({
+      extraOriginsRaw: 'http://127.0.0.1:3000',
+      vercelEnv: 'production',
+    });
+    expect(parseExtraOrigins()).toEqual([]);
+    expect(isAllowedHostOrigin('http://127.0.0.1:3000')).toBe(false);
+    const prodCsp = buildFrameAncestorsCsp();
+    expect(prodCsp).toBe(
+      "frame-ancestors 'self' https://www.developmentawareness.com https://developmentawareness.com",
+    );
+
+    const vercelConfig = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'vercel.json'), 'utf8'),
+    ) as { headers: Array<{ headers: Array<{ key: string; value: string }> }> };
+    const cspHeader = vercelConfig.headers
+      .flatMap((h) => h.headers)
+      .find((h) => h.key === 'Content-Security-Policy');
+    expect(cspHeader?.value).toBe(prodCsp);
   });
 
   it('sends standalone zero-PII activity via navigator.sendBeacon with anonymous sessionStorage UUID', () => {

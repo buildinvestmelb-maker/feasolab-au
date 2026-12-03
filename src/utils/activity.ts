@@ -1,3 +1,9 @@
+import {
+  getVerifiedHostOrigin,
+  isAllowedHostOrigin,
+  setVerifiedHostOrigin,
+} from '../bridge/originGuard';
+
 export type FeasoActivityEvent =
   | 'app_loaded'
   | 'deal_template_loaded'
@@ -38,17 +44,18 @@ const BLOCKED_META_KEYS = new Set([
   'snippet',
 ]);
 
-let bridgeHostOrigin = '*';
+let bridgeHostOrigin: string | null = null;
 let fallbackSessionId: string | null = null;
 
 export function setActivityBridgeOrigin(origin: string): void {
-  if (origin && origin !== 'null') {
+  if (isAllowedHostOrigin(origin)) {
     bridgeHostOrigin = origin;
+    setVerifiedHostOrigin(origin);
   }
 }
 
 export function __resetActivityForTests(): void {
-  bridgeHostOrigin = '*';
+  bridgeHostOrigin = null;
   fallbackSessionId = null;
 }
 
@@ -175,6 +182,13 @@ export function emitActivity(
 
   const embedded = Boolean(window.parent && window.parent !== window);
   if (embedded) {
+    const targetOrigin =
+      bridgeHostOrigin && isAllowedHostOrigin(bridgeHostOrigin)
+        ? bridgeHostOrigin
+        : getVerifiedHostOrigin();
+    if (!targetOrigin || !isAllowedHostOrigin(targetOrigin)) {
+      return;
+    }
     const bridgeMsg = {
       type: 'APP_ACTIVITY' as const,
       appId: ACTIVITY_APP_ID,
@@ -183,13 +197,9 @@ export function emitActivity(
       ...(safeMeta ? { meta: safeMeta } : {}),
     };
     try {
-      window.parent.postMessage(bridgeMsg, bridgeHostOrigin || '*');
+      window.parent.postMessage(bridgeMsg, targetOrigin);
     } catch {
-      try {
-        window.parent.postMessage(bridgeMsg, '*');
-      } catch {
-        // Non-blocking no-op
-      }
+      // Non-blocking no-op; never fall back to '*'
     }
     return;
   }
